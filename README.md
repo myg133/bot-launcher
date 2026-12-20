@@ -281,14 +281,16 @@ UI 已实测（release 构建，X11/XFCE 会话）：窗口创建与 680×460 �
 ├── Cargo.toml / Cargo.lock            # platformd 工作区
 ├── platformd/
 │   ├── Cargo.toml
-│   └── src/{main.rs,config.rs,tools.rs,advanced.rs,a11y.rs,capabilities.rs,cron.rs,cua.rs,handoff.rs,mcp.rs,approvals.rs,background.rs,memory_ext.rs,browser.rs,computer.rs,office.rs,pet.rs,platform.rs,sandbox.rs}
+│   └── src/{main.rs,config.rs,tools.rs,tool_calls.rs,callback.rs,run_events.rs,step_lifecycle.rs,settings_api.rs,vision.rs,vision_models.rs,advanced.rs,a11y.rs,capabilities.rs,cron.rs,cua.rs,handoff.rs,mcp.rs,approvals.rs,background.rs,memory_ext.rs,browser.rs,computer.rs,office.rs,pet.rs,platform.rs,sandbox.rs}
+├── visiond/                           # 独立 Rust ONNX worker crate
+│   └── src/{main.rs,ocr.rs,rfdetr.rs}
 ├── ui/                                # 独立 GPUI 0.3.0 工作区
 │   ├── Cargo.toml / Cargo.lock
 │   ├── .cargo/config.toml
 │   └── src/{main.rs,http.rs,model.rs,worker.rs,input.rs,bin/pibot-pet.rs}
 ├── e2e/
 │   ├── run-e2e.sh                     # 真实 sidecar 冒烟
-│   ├── test_platformd.py              # stub sidecar 集成测试（52 项）
+│   ├── test_platformd.py              # stub sidecar 集成测试（58 项）
 │   ├── mcp_test_server.py             # MCP stdio 测试服务器
 │   ├── mcp_bridge_probe.py            # sidecar MCP 工具桥 E2E 探针
 │   ├── acp_mock_agent.py              # 本地 ACP mock agent
