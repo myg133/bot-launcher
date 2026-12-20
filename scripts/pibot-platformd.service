@@ -1,0 +1,14 @@
+[Unit]
+Description=Pi Bot local platform daemon
+After=graphical-session.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/Projects/agent-launcher
+ExecStart=%h/Projects/agent-launcher/target/release/pibot-platformd %h/Projects/agent-launcher/config.json
+Restart=on-failure
+RestartSec=2
+KillSignal=SIGTERM
+
+[Install]
+WantedBy=default.target

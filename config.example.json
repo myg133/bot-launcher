@@ -1,0 +1,58 @@
+{
+  "listen": "127.0.0.1:9300",
+  "dataDir": ".platform-data",
+  "callbackUrl": "http://127.0.0.1:9300/internal/callbacks",
+  "apiToken": null,
+  "sidecar": {
+    "url": "http://127.0.0.1:9100",
+    "delivery": "callback",
+    "spawn": false
+  },
+  "sandbox": {
+    "mode": "auto",
+    "network": false,
+    "allowedDomains": []
+  },
+  "background": {
+    "recoverOnStart": false,
+    "maxRecover": 10
+  },
+  "defaults": {
+    "runtime": {
+      "engine": "fake",
+      "modelId": null,
+      "baseUrl": null,
+      "modelTokenEnv": null,
+      "providerId": null,
+      "budgetSeconds": 180,
+      "heartbeatIntervalSeconds": 5,
+      "leaseSeconds": 30,
+      "maxCostMicros": null,
+      "inputPriceMicrosPer1k": 0,
+      "outputPriceMicrosPer1k": 0
+    },
+    "policy": {
+      "securityPreset": "standard",
+      "allowedTools": ["get_time", "list_notes"],
+      "autoApproveTools": [],
+      "categoryPermissions": {},
+      "mcpPermission": "never"
+    },
+    "ui": {
+      "hotkey": "$mod+Shift+p",
+      "width": 680,
+      "height": 460,
+      "scale": 1.0
+    },
+    "sandbox": {
+      "mode": "auto",
+      "network": false,
+      "allowedDomains": []
+    },
+    "vision": {
+      "enabled": false,
+      "autoInstall": true,
+      "models": ["yolo11n", "ppocrv4"]
+    }
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "platform": {
+    "callback_url": "http://127.0.0.1:9300/internal/callbacks"
+  },
+  "engines": {
+    "fake": {
+      "command": [
+        "python3",
+        "/home/myg133/Projects/agent_sidecar/conformance/fake_agent.py",
+        "--mode",
+        "normal",
+        "--format",
+        "pi",
+        "--text",
+        "{\"text\":\"你好，这是 fake 引擎的本地回复。\"}"
+      ],
+      "parser": "pi"
+    },
+    "pi": {
+      "command": [
+        "/home/myg133/Projects/agent-launcher/scripts/pi-mcp-bridge-filter.sh",
+        "-p",
+        "--mode",
+        "json",
+        "--no-builtin-tools",
+        "--mcp-config",
+        "{{mcpConfig}}",
+        "--session-dir",
+        "{{sessionDir}}",
+        "{{instruction}}"
+      ],
+      "resume_args": [
+        "--session-id",
+        "{{agentSessionId}}"
+      ],
+      "parser": "pi",
+      "tool_bridge": "mcp",
+      "attachment_args": [
+        "@{{attachmentPath}}"
+      ],
+      "model_source": "engine"
+    }
+  }
+}

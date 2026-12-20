@@ -1,0 +1,7 @@
+target/
+visiond/target/
+.cache/
+.platform-data/
+.sidecar-work/
+__pycache__/
+*.log

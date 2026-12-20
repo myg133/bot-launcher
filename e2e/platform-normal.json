@@ -1,0 +1,29 @@
+{
+  "listen": "127.0.0.1:9310",
+  "dataDir": "../.cache/e2e-data",
+  "callbackUrl": "http://127.0.0.1:9310/internal/callbacks",
+  "sidecar": {
+    "url": "http://127.0.0.1:9110",
+    "spawn": true,
+    "binary": "sidecar-wrapper.sh",
+    "configPath": "sidecar-normal.json",
+    "workRoot": "../.cache/e2e-work"
+  },
+  "defaults": {
+    "runtime": {
+      "engine": "fake",
+      "budgetSeconds": 60,
+      "heartbeatIntervalSeconds": 2,
+      "leaseSeconds": 10
+    },
+    "policy": {
+      "allowedTools": ["get_time", "list_notes"],
+      "autoApproveTools": []
+    },
+    "ui": {
+      "hotkey": "$mod+Shift+space",
+      "width": 680,
+      "height": 460
+    }
+  }
+}

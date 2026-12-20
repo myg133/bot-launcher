@@ -1,0 +1,20 @@
+{
+  "platform": {
+    "callback_url": "http://127.0.0.1:9310/internal/callbacks"
+  },
+  "engines": {
+    "fake": {
+      "command": [
+        "python3",
+        "/home/myg133/Projects/agent_sidecar/conformance/fake_agent.py",
+        "--mode",
+        "normal",
+        "--format",
+        "pi",
+        "--text",
+        "{\"text\":\"你好，这是本地 launcher 的端到端测试回复。\"}"
+      ],
+      "parser": "pi"
+    }
+  }
+}
