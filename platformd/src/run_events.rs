@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::callback::{callback_id_for, load_and_verify_run, ok_receipt};
+use crate::recovery::build_recovery_run_request;
 
 fn preview_json_limit(value: &Value, max_chars: usize) -> String {
     let text = serde_json::to_string(value).unwrap_or_else(|_| value.to_string());
