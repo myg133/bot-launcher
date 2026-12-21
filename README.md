@@ -281,7 +281,7 @@ UI 已实测（release 构建，X11/XFCE 会话）：窗口创建与 680×460 �
 ├── Cargo.toml / Cargo.lock            # platformd 工作区
 ├── platformd/
 │   ├── Cargo.toml
-│   └── src/{main.rs,app.rs,recovery.rs,config.rs,tools.rs,tool_calls.rs,callback.rs,run_events.rs,step_lifecycle.rs,settings_api.rs,vision.rs,vision_models.rs,advanced.rs,a11y.rs,capabilities.rs,cron.rs,cua.rs,handoff.rs,mcp.rs,approvals.rs,background.rs,memory_ext.rs,browser.rs,computer.rs,office.rs,pet.rs,platform.rs,sandbox.rs}
+│   └── src/{main.rs,app.rs,recovery.rs,sessions_api.rs,capabilities_api.rs,routines_api.rs,channels_api.rs,approvals_api.rs,run_start.rs,run_dispatch.rs,config.rs,tools.rs,tool_calls.rs,callback.rs,run_events.rs,step_lifecycle.rs,settings_api.rs,vision.rs,vision_models.rs,advanced.rs,a11y.rs,capabilities.rs,cron.rs,cua.rs,handoff.rs,mcp.rs,approvals.rs,background.rs,memory_ext.rs,browser.rs,computer.rs,office.rs,pet.rs,platform.rs,sandbox.rs}
 ├── visiond/                           # 独立 Rust ONNX worker crate
 │   └── src/{main.rs,ocr.rs,rfdetr.rs}
 ├── ui/                                # 独立 GPUI 0.3.0 工作区
