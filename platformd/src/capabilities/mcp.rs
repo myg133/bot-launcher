@@ -1,4 +1,4 @@
-use super::common::{new_id, now_iso};
+use crate::helpers::{iso_now, new_id};
 use serde::{Deserialize, Serialize};
 use sqlx::sqlite::SqlitePool;
 use sqlx::Row;
@@ -87,7 +87,7 @@ pub async fn create_mcp_server(
     input: &McpServerInput,
 ) -> Result<McpServerRow, sqlx::Error> {
     let id = new_id("mcp");
-    let now = now_iso();
+    let now = iso_now();
     sqlx::query(
         "INSERT INTO mcp_servers(id, name, command, args, env, auto_approve, enabled, \
          transport, url, sandbox, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -144,7 +144,7 @@ pub async fn update_mcp_server(
     if let Some(sandbox) = input.sandbox {
         server.sandbox = sandbox;
     }
-    let now = now_iso();
+    let now = iso_now();
     sqlx::query(
         "UPDATE mcp_servers SET name=?, command=?, args=?, env=?, auto_approve=?, enabled=?, \
          transport=?, url=?, sandbox=?, updated_at=? WHERE id=?",

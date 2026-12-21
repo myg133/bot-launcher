@@ -5,7 +5,8 @@
 //! - `state.json`: current run progress + compressed completed-step summaries
 //! - `PLAN.md`: human-readable plan rendered from the two JSON files
 
-use chrono::{SecondsFormat, Utc};
+use crate::helpers::iso_now;
+use crate::text::truncate_chars;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
@@ -13,22 +14,8 @@ const CONTEXT_BUDGET_CHARS: usize = 3000;
 const SUMMARY_LIMIT_CHARS: usize = 500;
 const PREVIEW_LIMIT_CHARS: usize = 1200;
 
-fn now_iso() -> String {
-    Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)
-}
-
 fn pibot_dir(workdir: &Path) -> PathBuf {
     workdir.join(".pibot")
-}
-
-fn truncate_chars(text: &str, max_chars: usize) -> String {
-    if text.chars().count() <= max_chars {
-        text.to_string()
-    } else {
-        let mut out: String = text.chars().take(max_chars).collect();
-        out.push('…');
-        out
-    }
 }
 
 fn workflow_step_id(def: &Value, index: usize) -> String {
@@ -201,7 +188,7 @@ pub async fn init_workflow_plan(
     if workflow.is_empty() {
         return Ok(());
     }
-    let now = now_iso();
+    let now = iso_now();
     let steps = plan_steps_from_workflow(workflow);
     let first_step_id = steps
         .first()
@@ -241,7 +228,7 @@ pub async fn record_step_completed(
     next_index: Option<usize>,
 ) -> Result<(), String> {
     let dir = pibot_dir(workdir);
-    let now = now_iso();
+    let now = iso_now();
     let mut plan = match read_json_file(&dir.join("plan.json")).await {
         Some(plan) if plan.get("runId").and_then(Value::as_str) == Some(run_id) => plan,
         _ if !workflow.is_empty() => json!({
@@ -342,7 +329,7 @@ pub async fn set_step_progress(
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
-    let now = now_iso();
+    let now = iso_now();
     if let Some(obj) = state.as_object_mut() {
         obj.insert("status".into(), json!(status));
         obj.insert("currentStepIndex".into(), json!(step_index));
@@ -367,7 +354,7 @@ pub async fn set_run_status(workdir: &Path, run_id: &str, status: &str) -> Resul
     if state.get("runId").and_then(Value::as_str) != Some(run_id) {
         return Ok(());
     }
-    let now = now_iso();
+    let now = iso_now();
     if let Some(obj) = state.as_object_mut() {
         obj.insert("status".into(), json!(status));
         obj.insert("updatedAt".into(), json!(now));

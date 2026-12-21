@@ -178,24 +178,6 @@ pub(super) fn simple_glob_match(pattern: &str, text: &str) -> bool {
     pi == p.len()
 }
 
-pub(super) fn is_private_host(host: &str) -> bool {
-    let host = host.trim_matches(['[', ']']).to_ascii_lowercase();
-    if host == "localhost" || host.ends_with(".local") || host == "::1" || host == "0.0.0.0" {
-        return true;
-    }
-    let parts: Vec<&str> = host.split('.').collect();
-    if parts.len() == 4 && parts.iter().all(|p| p.parse::<u8>().is_ok()) {
-        let a: u8 = parts[0].parse().unwrap_or(255);
-        let b: u8 = parts[1].parse().unwrap_or(255);
-        return a == 10
-            || a == 127
-            || (a == 172 && (16..=31).contains(&b))
-            || (a == 192 && b == 168)
-            || (a == 169 && b == 254);
-    }
-    false
-}
-
 pub(super) fn strip_html(html: &str) -> String {
     let mut out = String::with_capacity(html.len() / 2);
     let mut in_tag = false;

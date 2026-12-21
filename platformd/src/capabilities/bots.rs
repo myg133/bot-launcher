@@ -1,4 +1,5 @@
-use super::common::{json_or_default, new_id, now_iso};
+use super::common::json_or_default;
+use crate::helpers::{iso_now, new_id};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::sqlite::SqlitePool;
@@ -102,7 +103,7 @@ pub async fn get_bot(pool: &SqlitePool, id: &str) -> Result<Option<BotRow>, sqlx
 
 pub async fn create_bot(pool: &SqlitePool, input: &BotInput) -> Result<BotRow, sqlx::Error> {
     let id = new_id("bot");
-    let now = now_iso();
+    let now = iso_now();
     let name = input.name.clone().unwrap_or_else(|| "新 Bot".to_string());
     let description = input.description.clone().unwrap_or_default();
     let category = input.category.clone().unwrap_or_else(|| "chat".to_string());
@@ -192,7 +193,7 @@ pub async fn update_bot(
         bot.archived = archived;
     }
     bot.model_id = model_id;
-    let now = now_iso();
+    let now = iso_now();
     sqlx::query(
         "UPDATE bots SET name=?, description=?, category=?, system_prompt=?, model_id=?, engine=?, \
          thinking_level=?, avatar_color=?, permission_overrides=?, skills=?, quick_prompts=?, \
@@ -299,7 +300,7 @@ pub async fn get_group(pool: &SqlitePool, id: &str) -> Result<Option<GroupRow>, 
 
 pub async fn create_group(pool: &SqlitePool, input: &GroupInput) -> Result<GroupRow, sqlx::Error> {
     let id = new_id("grp");
-    let now = now_iso();
+    let now = iso_now();
     let name = input.name.clone().unwrap_or_else(|| "新群聊".to_string());
     let members = input.member_ids.clone().unwrap_or_default();
     let overrides = input
@@ -357,7 +358,7 @@ pub async fn update_group(
     if let Some(skills) = &input.skills {
         group.skills = skills.clone();
     }
-    let now = now_iso();
+    let now = iso_now();
     sqlx::query(
         "UPDATE groups SET name=?, coordinator_bot_id=?, member_ids=?, announcement=?, \
          permission_overrides=?, skills=?, updated_at=? WHERE id=?",

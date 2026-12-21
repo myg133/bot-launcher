@@ -1,6 +1,7 @@
 //! File, command, web, and browser tool handlers.
 
 use super::*;
+use crate::net::is_private_host;
 
 pub(super) async fn execute(
     name: &str,

@@ -11,6 +11,7 @@
 //! bridge is text-only), with screenshot-relative coordinates and IDs so the
 //! model can call `pointer` with the screenshotId.
 
+use crate::text::truncate_chars;
 use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -525,15 +526,6 @@ pub async fn shutdown_worker() {
     if let Some(worker) = guard.take() {
         terminate_worker(worker).await;
     }
-}
-
-fn truncate_chars(text: &str, max_chars: usize) -> String {
-    if text.chars().count() <= max_chars {
-        return text.to_string();
-    }
-    let mut out: String = text.chars().take(max_chars).collect();
-    out.push('…');
-    out
 }
 
 fn parse_detector_json(stdout: &str) -> Option<Value> {

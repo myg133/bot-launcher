@@ -2,6 +2,7 @@
 //! monitoring, loopback notification, and run scheduling helpers.
 
 use super::*;
+use crate::net::is_loopback_url;
 
 pub(super) async fn list_routines_handler(State(state): State<AppState>) -> Result<Json<Value>, AppError> {
     let routines = capabilities::list_routines(&state.inner.pool)
@@ -192,13 +193,6 @@ async fn ensure_routine_session(
         .await
         .map_err(|e| db_error("link routine session", e))?;
     Ok(session_id)
-}
-
-fn is_loopback_url(url: &str) -> bool {
-    reqwest::Url::parse(url)
-        .ok()
-        .and_then(|parsed| parsed.host_str().map(|host| matches!(host, "127.0.0.1" | "localhost" | "::1")))
-        .unwrap_or(false)
 }
 
 async fn send_routine_notify(state: &AppState, notify_url: Option<&str>, payload: &Value) {

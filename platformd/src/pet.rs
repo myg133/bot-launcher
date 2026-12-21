@@ -3,11 +3,12 @@
 
 use axum::extract::State;
 use axum::Json;
-use chrono::{DateTime, Duration, SecondsFormat, Utc};
+use chrono::{DateTime, Duration, Utc};
 use serde_json::{json, Value};
 use sqlx::Row;
 use std::collections::{BTreeMap, HashMap};
 
+use crate::helpers::{iso_now, parse_iso_time};
 use crate::{db_error, AppError, AppState};
 
 const DEFAULT_BOT_ID: &str = "pi";
@@ -34,21 +35,11 @@ struct Aggregated {
     pending_approvals: i64,
 }
 
-fn now_iso() -> String {
-    Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)
-}
-
-fn parse_timestamp(raw: &str) -> Option<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(raw)
-        .ok()
-        .map(|value| value.with_timezone(&Utc))
-}
-
 fn latest_timestamp(left: Option<&str>, right: Option<&str>) -> Option<String> {
     match (left, right) {
         (None, None) => None,
         (Some(value), None) | (None, Some(value)) => Some(value.to_string()),
-        (Some(a), Some(b)) => match (parse_timestamp(a), parse_timestamp(b)) {
+        (Some(a), Some(b)) => match (parse_iso_time(a), parse_iso_time(b)) {
             (Some(ta), Some(tb)) if tb > ta => Some(b.to_string()),
             _ => Some(a.to_string()),
         },
@@ -56,7 +47,7 @@ fn latest_timestamp(left: Option<&str>, right: Option<&str>) -> Option<String> {
 }
 
 fn is_recent(value: Option<&str>, cutoff: &DateTime<Utc>) -> bool {
-    match value.and_then(parse_timestamp) {
+    match value.and_then(parse_iso_time) {
         Some(timestamp) => timestamp >= *cutoff,
         None => true,
     }
@@ -553,7 +544,7 @@ pub(crate) async fn get_pet_state(
         left_name.cmp(right_name)
     });
     Ok(Json(json!({
-        "generatedAt": now_iso(),
+        "generatedAt": iso_now(),
         "retentionSeconds": TERMINAL_RETENTION_SECS,
         "defaultBot": default_bot,
         "customBots": custom_bots,

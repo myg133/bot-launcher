@@ -30,6 +30,7 @@ use crate::browser::BrowserManager;
 use crate::capabilities;
 use crate::config::SandboxConfig;
 use crate::office;
+use crate::text::truncate_text;
 
 #[derive(Clone, Debug)]
 pub struct ToolDef {
@@ -520,13 +521,4 @@ pub(crate) fn tool_category(name: &str) -> &'static str {
         "browser_upload" => "send_out",
         _ => "write",
     }
-}
-
-pub(crate) fn truncate_text(text: &str, max_chars: usize) -> String {
-    if text.chars().count() <= max_chars {
-        return text.to_string();
-    }
-    let mut out: String = text.chars().take(max_chars).collect();
-    out.push_str("\n…（已截断）");
-    out
 }

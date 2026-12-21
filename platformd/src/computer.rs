@@ -3,8 +3,6 @@
 //! All commands are executed as direct child processes (never through a shell)
 //! with bounded timeouts.
 
-#![allow(unused_imports)]
-
 mod apps;
 mod backend;
 mod input;
@@ -17,12 +15,10 @@ pub use backend::{adapter_raw_call, detect_backends, stub_backend_name};
 pub use input::{keys, mouse_location, pointer_click, pointer_drag, pointer_move, pointer_scroll};
 pub use screenshot::{invalidate_screenshots, resolve_pointer, screenshot_with_options};
 pub use types::{
-    query_user_activity, ResolvedPointer, ScreenshotRequest, UiTreeQuery, UserActivity, WindowInfo,
-    WindowTarget,
+    query_user_activity, ResolvedPointer, ScreenshotRequest, UiTreeQuery, WindowInfo, WindowTarget,
 };
 pub use window::{
-    active_window_identity, enumerate_windows, focus_window_target, resolve_window_target,
-    ui_action, ui_tree,
+    active_window_identity, focus_window_target, resolve_window_target, ui_action, ui_tree,
 };
 
 #[cfg(test)]

@@ -8,6 +8,7 @@
 //! automatically without requiring `PIBOT_VISION_DETECTOR_CMD`.
 
 use crate::config::{ConfigFile, VisionSettings};
+use crate::crypto::sha256_hex;
 use crate::{iso_now, AppError, AppState};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -15,7 +16,6 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use reqwest::Client;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -682,12 +682,6 @@ fn resolve_download_url(url: &str) -> String {
         }
     }
     url.to_string()
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    format!("{:x}", hasher.finalize())
 }
 
 pub fn spawn_install(state: &AppState, id: &str) -> Result<bool, String> {

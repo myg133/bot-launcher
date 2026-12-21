@@ -2,16 +2,7 @@
 //! session binding, and completion/reply delivery.
 
 use super::*;
-
-fn sha256_hex(value: &str) -> String {
-    let digest = Sha256::digest(value.as_bytes());
-    let mut out = String::with_capacity(64);
-    for byte in digest {
-        use std::fmt::Write;
-        let _ = write!(out, "{byte:02x}");
-    }
-    out
-}
+use crate::crypto::{constant_time_eq, sha256_hex};
 
 fn validate_channel_reply_url(value: Option<&str>) -> Result<Option<String>, AppError> {
     let Some(raw) = value.map(str::trim).filter(|value| !value.is_empty()) else {
@@ -129,7 +120,7 @@ pub(super) async fn create_channel_handler(
         }
     }
     let secret = format!("chn_{}", Uuid::new_v4().simple());
-    let secret_hash = sha256_hex(&secret);
+    let secret_hash = sha256_hex(secret.as_bytes());
     let input = input;
     let channel = capabilities::create_channel(&state.inner.pool, &input, &secret_hash)
         .await
@@ -230,7 +221,7 @@ pub(super) async fn channel_inbound_handler(
         .await
         .map_err(|e| db_error("channel secret", e))?
         .unwrap_or_default();
-    let supplied_hash = sha256_hex(supplied);
+    let supplied_hash = sha256_hex(supplied.as_bytes());
     if supplied.is_empty() || !constant_time_eq(supplied_hash.as_bytes(), expected_hash.as_bytes()) {
         return Err(AppError::new(
             StatusCode::UNAUTHORIZED,

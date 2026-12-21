@@ -7,6 +7,8 @@
 #[allow(dead_code)]
 #[path = "../http.rs"]
 mod http;
+#[path = "../color.rs"]
+mod color;
 
 #[path = "pet/mod.rs"]
 mod pet;

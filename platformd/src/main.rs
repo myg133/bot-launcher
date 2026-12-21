@@ -14,13 +14,16 @@ mod computer;
 mod config;
 mod constants;
 mod cron;
+mod crypto;
 mod cua;
+mod database;
 mod errors;
 mod handoff;
 mod helpers;
 mod mcp;
 mod memory_ext;
 mod models;
+mod net;
 mod office;
 mod permissions;
 mod pet;
@@ -35,6 +38,7 @@ mod settings_api;
 mod sessions_api;
 mod state;
 mod step_lifecycle;
+mod text;
 mod tools;
 mod tool_calls;
 mod vision;
@@ -57,7 +61,6 @@ use chrono::{Duration as ChronoDuration, Utc};
 use config::{ConfigFile, MutableSettings};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use sqlx::sqlite::{
     SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions,
 };
@@ -112,7 +115,6 @@ pub(crate) use run_start::{
     build_workflow_step, danger_reason_for_tool, effective_mcp_mode, parse_workflow_json,
     start_run_for_session, start_run_for_session_with_attachments,
 };
-pub(crate) use recovery::ensure_column;
 use settings_api::{get_settings, put_settings};
 pub(crate) use settings_api::{apply_settings_patch, write_settings_db_and_memory};
 use sessions_api::{
@@ -132,7 +134,7 @@ use tokio::sync::{Mutex, RwLock};
 use tool_calls::handle_tool_call_traced;
 use uuid::Uuid;
 
-pub(crate) use auth::{api_auth_middleware, check_callback_auth, constant_time_eq};
+pub(crate) use auth::{api_auth_middleware, check_callback_auth};
 pub(crate) use constants::{
     KIND_HEARTBEAT, KIND_SETTLED, KIND_STEP_COMPLETED, KIND_TOOL_CALL, KIND_TURN,
     MAX_AUTO_RECOVERIES,

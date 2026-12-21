@@ -638,7 +638,7 @@ pub(super) async fn knowledge_search_handler(
                 "ownerId": item.owner_id,
                 "title": item.title,
                 "tags": item.tags,
-                "snippet": crate::tools::truncate_text(item.content.trim(), 500),
+                "snippet": crate::text::truncate_text(item.content.trim(), 500),
             })
         })
         .collect();

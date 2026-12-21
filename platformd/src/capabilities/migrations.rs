@@ -1,4 +1,5 @@
-use super::common::{ensure_column, now_iso};
+use crate::database::ensure_column;
+use crate::helpers::iso_now;
 use sqlx::sqlite::SqlitePool;
 
 pub async fn migrate(pool: &SqlitePool) -> Result<(), sqlx::Error> {
@@ -67,7 +68,7 @@ pub async fn migrate(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     ensure_column(pool, "sessions", "group_id", "TEXT").await?;
     ensure_column(pool, "sessions", "kind", "TEXT NOT NULL DEFAULT 'chat'").await?;
     ensure_column(pool, "sessions", "workdir", "TEXT").await?;
-    let now = now_iso();
+    let now = iso_now();
     sqlx::query(
         "INSERT OR IGNORE INTO bots(id, name, description, category, system_prompt, \
          thinking_level, avatar_color, permission_overrides, skills, quick_prompts, \

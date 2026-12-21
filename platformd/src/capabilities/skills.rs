@@ -1,4 +1,4 @@
-use super::common::{new_id, now_iso};
+use crate::helpers::{iso_now, new_id};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::sqlite::SqlitePool;
@@ -94,7 +94,7 @@ pub fn parse_skill_front_matter(content: &str) -> (Option<String>, Option<String
 
 pub async fn create_skill(pool: &SqlitePool, input: &SkillInput) -> Result<SkillRow, sqlx::Error> {
     let id = new_id("skill");
-    let now = now_iso();
+    let now = iso_now();
     let content = input.content.clone().unwrap_or_default();
     let (fm_name, fm_desc) = parse_skill_front_matter(&content);
     let name = input
@@ -161,7 +161,7 @@ pub async fn update_skill(
     if let Some(enabled) = input.enabled {
         skill.enabled = enabled;
     }
-    let now = now_iso();
+    let now = iso_now();
     sqlx::query(
         "UPDATE skills SET name=?, description=?, content=?, source=?, enabled=?, updated_at=? WHERE id=?",
     )
@@ -197,7 +197,7 @@ pub async fn propose_skill(
     input: &SkillInput,
 ) -> Result<Value, sqlx::Error> {
     let id = new_id("skillprop");
-    let now = now_iso();
+    let now = iso_now();
     let content = input.content.clone().unwrap_or_default();
     let (fm_name, fm_desc) = parse_skill_front_matter(&content);
     let name = input
@@ -270,7 +270,7 @@ pub async fn approve_skill_proposal(pool: &SqlitePool, id: &str) -> Result<Optio
     };
     let skill = create_skill(pool, &input).await?;
     sqlx::query("UPDATE skill_proposals SET status = 'approved', updated_at = ? WHERE id = ?")
-        .bind(now_iso())
+        .bind(iso_now())
         .bind(id)
         .execute(pool)
         .await?;

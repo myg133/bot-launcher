@@ -8,11 +8,12 @@
 
 use serde::Serialize;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use sqlx::sqlite::SqlitePool;
 use sqlx::Row;
-use std::fmt::Write as _;
 use uuid::Uuid;
+
+use crate::crypto::sha256_hex;
+use crate::helpers::iso_now;
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -80,18 +81,9 @@ impl From<sqlx::Error> for DecideError {
     }
 }
 
-fn now_iso() -> String {
-    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
-}
-
 pub fn args_hash(args: &Value) -> String {
     let canonical = serde_json::to_string(args).unwrap_or_else(|_| "null".into());
-    let digest = Sha256::digest(canonical.as_bytes());
-    let mut out = String::with_capacity(64);
-    for byte in digest {
-        let _ = write!(out, "{byte:02x}");
-    }
-    out
+    sha256_hex(canonical.as_bytes())
 }
 
 pub async fn migrate(pool: &SqlitePool) -> Result<(), sqlx::Error> {
@@ -200,7 +192,7 @@ pub async fn record_audit(
         "INSERT INTO audit_log(created_at, category, action, actor, session_id, run_id, \
          tool_name, approval_id, detail_json) VALUES(?,?,?,?,?,?,?,?,?)",
     )
-    .bind(now_iso())
+    .bind(iso_now())
     .bind(category)
     .bind(action)
     .bind(actor)
@@ -232,7 +224,7 @@ pub async fn expire_stale(pool: &SqlitePool) -> Result<usize, sqlx::Error> {
     )
     .fetch_all(pool)
     .await?;
-    let now = now_iso();
+    let now = iso_now();
     let mut count = 0;
     for row in rows {
         let id: String = row.try_get("id")?;
@@ -277,7 +269,7 @@ pub async fn expire_for_run(
     .bind(run_id)
     .fetch_all(pool)
     .await?;
-    let now = now_iso();
+    let now = iso_now();
     let mut count = 0;
     for row in rows {
         let id: String = row.try_get("id")?;
@@ -474,7 +466,7 @@ async fn authorize_inner(
     .await?;
     if let Some(row) = once {
         let approval = approval_from_row(&row)?;
-        let now = now_iso();
+        let now = iso_now();
         let updated = sqlx::query(
             "UPDATE approvals SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL",
         )
@@ -564,7 +556,7 @@ async fn authorize_inner(
     }
 
     let id = format!("apr_{}", Uuid::new_v4().simple());
-    let now = now_iso();
+    let now = iso_now();
     let args_json = serde_json::to_string(args).unwrap_or_else(|_| "null".into());
     let insert = sqlx::query(
         "INSERT INTO approvals(id, run_id, session_id, bot_id, tool_name, args_json, \
@@ -643,7 +635,7 @@ pub async fn request_step_approval(
         return approval_from_row(&row);
     }
     let id = format!("appr_{}", Uuid::new_v4().simple());
-    let now = now_iso();
+    let now = iso_now();
     let inserted = sqlx::query(
         "INSERT INTO approvals(id, run_id, session_id, bot_id, tool_name, args_json, \
          args_hash, callback_id, status, created_at) VALUES(?,?,?,?,?,?,?,NULL,'pending',?)",
@@ -706,7 +698,7 @@ pub async fn decide_approval(
         })
         .unwrap_or(false);
     if !run_usable {
-        let now = now_iso();
+        let now = iso_now();
         sqlx::query(
             "UPDATE approvals SET status = 'expired', decided_at = ? \
              WHERE id = ? AND status = 'pending'",
@@ -738,7 +730,7 @@ pub async fn decide_approval(
         return Err(DecideError::FreshApprovalRequired);
     }
 
-    let now = now_iso();
+    let now = iso_now();
     let remember = if approve {
         let scope = scope.unwrap_or("once").trim();
         if !matches!(scope, "once" | "session" | "bot" | "global") {

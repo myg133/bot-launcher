@@ -55,11 +55,11 @@ pub async fn migrate(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     for statement in statements {
         sqlx::query(statement).execute(pool).await?;
     }
-    crate::ensure_column(pool, "computer_control", "paused", "INTEGER NOT NULL DEFAULT 0").await?;
-    crate::ensure_column(pool, "computer_control", "paused_at", "TEXT").await?;
-    crate::ensure_column(pool, "computer_control", "foreground_mode", "TEXT").await?;
-    crate::ensure_column(pool, "computer_control", "activity_state", "TEXT").await?;
-    crate::ensure_column(pool, "computer_control", "activity_at", "TEXT").await?;
+    crate::database::ensure_column(pool, "computer_control", "paused", "INTEGER NOT NULL DEFAULT 0").await?;
+    crate::database::ensure_column(pool, "computer_control", "paused_at", "TEXT").await?;
+    crate::database::ensure_column(pool, "computer_control", "foreground_mode", "TEXT").await?;
+    crate::database::ensure_column(pool, "computer_control", "activity_state", "TEXT").await?;
+    crate::database::ensure_column(pool, "computer_control", "activity_at", "TEXT").await?;
     Ok(())
 }
 

@@ -3,6 +3,7 @@
 //! lease expiry handling, startup reconciliation, and shutdown signals.
 
 use super::*;
+use crate::database::ensure_column;
 
 pub(super) async fn init_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     let statements = [
@@ -43,26 +44,6 @@ pub(super) async fn init_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     ensure_column(pool, "runs", "provisional_text", "TEXT NOT NULL DEFAULT ''").await?;
     ensure_column(pool, "runs", "thinking_text", "TEXT NOT NULL DEFAULT ''").await?;
     ensure_column(pool, "runs", "routine_id", "TEXT").await?;
-    Ok(())
-}
-
-pub(crate) async fn ensure_column(
-    pool: &SqlitePool,
-    table: &str,
-    column: &str,
-    ddl_type: &str,
-) -> Result<(), sqlx::Error> {
-    let pragma = format!("PRAGMA table_info({table})");
-    let rows = sqlx::query(&pragma).fetch_all(pool).await?;
-    let exists = rows.iter().any(|row| {
-        row.try_get::<String, _>("name")
-            .map(|name| name == column)
-            .unwrap_or(false)
-    });
-    if !exists {
-        let statement = format!("ALTER TABLE {table} ADD COLUMN {column} {ddl_type}");
-        sqlx::query(&statement).execute(pool).await?;
-    }
     Ok(())
 }
 

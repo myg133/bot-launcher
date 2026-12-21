@@ -7,14 +7,7 @@ use sqlx::sqlite::SqlitePool;
 use sqlx::Row;
 use std::time::Instant;
 
-fn truncate_preview(text: &str, max_chars: usize) -> String {
-    if text.chars().count() <= max_chars {
-        return text.to_string();
-    }
-    let mut out: String = text.chars().take(max_chars).collect();
-    out.push('…');
-    out
-}
+use crate::text::truncate_chars as truncate_preview;
 
 fn sanitize_args(tool: &str, args: &Value) -> String {
     let mut value = args.clone();

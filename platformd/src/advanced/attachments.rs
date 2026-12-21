@@ -1,14 +1,7 @@
 //! Session attachments: hashing, kind detection, text extraction, upload and retrieval.
 
 use super::*;
-
-// ─────────────────────────── Attachments ───────────────────────────
-
-pub(super) fn sha256_hex(bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    format!("{:x}", hasher.finalize())
-}
+use crate::crypto::sha256_hex;
 
 pub(super) fn attachment_kind(name: &str, mime: &str) -> &'static str {
     let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();

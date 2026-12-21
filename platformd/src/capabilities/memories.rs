@@ -1,4 +1,4 @@
-use super::common::{new_id, now_iso};
+use crate::helpers::{iso_now, new_id};
 use serde::{Deserialize, Serialize};
 use sqlx::sqlite::SqlitePool;
 use sqlx::Row;
@@ -105,7 +105,7 @@ pub async fn get_memory(pool: &SqlitePool, id: &str) -> Result<Option<MemoryRow>
 
 pub async fn add_memory(pool: &SqlitePool, input: &MemoryInput) -> Result<MemoryRow, sqlx::Error> {
     let id = new_id("mem");
-    let now = now_iso();
+    let now = iso_now();
     sqlx::query(
         "INSERT INTO memories(id, scope, owner_id, category, text, why, how, source, archived, \
          created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,0,?,?)",
@@ -157,7 +157,7 @@ pub async fn update_memory(
     if let Some(archived) = input.archived {
         memory.archived = archived;
     }
-    let now = now_iso();
+    let now = iso_now();
     sqlx::query(
         "UPDATE memories SET scope=?, owner_id=?, category=?, text=?, why=?, how=?, source=?, \
          archived=?, updated_at=? WHERE id=?",
@@ -422,7 +422,7 @@ pub async fn create_knowledge(
     input: &KnowledgeInput,
 ) -> Result<KnowledgeRow, sqlx::Error> {
     let id = new_id("know");
-    let now = now_iso();
+    let now = iso_now();
     sqlx::query(
         "INSERT INTO knowledge(id, scope, owner_id, title, content, tags, created_at, updated_at) \
          VALUES(?,?,?,?,?,?,?,?)",
@@ -463,7 +463,7 @@ pub async fn update_knowledge(
     if let Some(tags) = &input.tags {
         item.tags = tags.clone();
     }
-    let now = now_iso();
+    let now = iso_now();
     sqlx::query(
         "UPDATE knowledge SET scope=?, owner_id=?, title=?, content=?, tags=?, updated_at=? WHERE id=?",
     )

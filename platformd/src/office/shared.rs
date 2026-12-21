@@ -1,5 +1,5 @@
+use crate::crypto::sha256_hex;
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 use std::path::Path;
 
 pub(crate) const MAX_FILE_BYTES: usize = 20 * 1024 * 1024;
@@ -36,13 +36,7 @@ pub(crate) fn io_error(context: &str, err: std::io::Error) -> OfficeError {
 }
 
 pub(crate) fn revision_of(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut out = String::with_capacity(64);
-    for byte in digest {
-        use std::fmt::Write;
-        let _ = write!(out, "{byte:02x}");
-    }
-    out
+    sha256_hex(bytes)
 }
 
 pub(crate) fn check_revision(bytes: &[u8], expected: Option<&str>) -> OfficeResult<String> {
@@ -126,13 +120,4 @@ pub(crate) async fn write_file(path: &Path, bytes: &[u8]) -> OfficeResult<()> {
     tokio::fs::write(path, bytes)
         .await
         .map_err(|err| io_error("写入文档失败", err))
-}
-
-pub(crate) fn truncate_text(text: &str, max_chars: usize) -> String {
-    if text.chars().count() <= max_chars {
-        return text.to_string();
-    }
-    let mut out: String = text.chars().take(max_chars).collect();
-    out.push_str("\n…（已截断）");
-    out
 }

@@ -5,6 +5,7 @@
 //! never element values or secure input contents.
 
 use crate::computer::{self, WindowInfo};
+use crate::text::truncate_chars as truncate_text;
 use atspi::proxy::accessible::{AccessibleProxy, ObjectRefExt};
 use atspi::proxy::bus::{BusProxy, StatusProxy};
 use atspi::proxy::proxy_ext::ProxyExt;
@@ -106,15 +107,6 @@ pub fn element_target_keys(element_id: &str) -> Vec<String> {
         .ok()
         .and_then(|map| map.get(element_id.trim()).map(|node| node.target_keys.clone()))
         .unwrap_or_default()
-}
-
-fn truncate_text(text: &str, limit: usize) -> String {
-    if text.chars().count() <= limit {
-        return text.to_string();
-    }
-    let mut out: String = text.chars().take(limit).collect();
-    out.push('…');
-    out
 }
 
 async fn connect() -> Result<zbus::Connection, String> {

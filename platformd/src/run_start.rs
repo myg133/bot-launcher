@@ -2,6 +2,7 @@
 //! permission resolution, domain/danger checks, and new run persistence.
 
 use super::*;
+use crate::net::url_host;
 
 fn default_chat_output_schema() -> SchemaDocument {
     json!({
@@ -188,12 +189,6 @@ pub(crate) fn effective_mcp_mode(
     } else {
         (mode.to_string(), false)
     }
-}
-
-fn url_host(raw: &str) -> Option<String> {
-    reqwest::Url::parse(raw)
-        .ok()
-        .and_then(|url| url.host_str().map(|host| host.to_ascii_lowercase()))
 }
 
 fn domain_allowed(host: &str, allowed: &[String]) -> bool {

@@ -1,6 +1,7 @@
 //! Native channel adapters and outbound channel replies.
 
 use super::*;
+use crate::crypto::sha256_hex;
 
 // ─────────────────────────── Channel native adapters ───────────────────────────
 

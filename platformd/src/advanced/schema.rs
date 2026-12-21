@@ -117,22 +117,22 @@ pub async fn migrate(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     for statement in statements {
         sqlx::query(statement).execute(pool).await?;
     }
-    crate::ensure_column(pool, "routines", "preauth_tools", "TEXT NOT NULL DEFAULT '[]'").await?;
-    crate::ensure_column(pool, "routines", "notify_url", "TEXT").await?;
-    crate::ensure_column(pool, "mcp_servers", "transport", "TEXT NOT NULL DEFAULT 'stdio'").await?;
-    crate::ensure_column(pool, "mcp_servers", "url", "TEXT").await?;
-    crate::ensure_column(pool, "mcp_servers", "sandbox", "INTEGER NOT NULL DEFAULT 0").await?;
-    crate::ensure_column(pool, "channels", "config_json", "TEXT NOT NULL DEFAULT '{}'").await?;
-    crate::ensure_column(pool, "background_tasks", "workdir", "TEXT").await?;
-    crate::ensure_column(pool, "background_tasks", "pty", "INTEGER NOT NULL DEFAULT 0").await?;
-    crate::ensure_column(pool, "background_tasks", "recovered_from", "TEXT").await?;
-    crate::ensure_column(pool, "skills", "files_json", "TEXT NOT NULL DEFAULT '[]'").await?;
-    crate::ensure_column(pool, "skills", "entrypoint", "TEXT").await?;
-    crate::ensure_column(pool, "bot_messages", "parent_session_id", "TEXT").await?;
-    crate::ensure_column(pool, "bot_messages", "parent_run_id", "TEXT").await?;
-    crate::ensure_column(pool, "group_plans", "max_concurrent", "INTEGER NOT NULL DEFAULT 0").await?;
-    crate::ensure_column(pool, "group_plans", "timeout_seconds", "INTEGER NOT NULL DEFAULT 0").await?;
-    crate::ensure_column(pool, "group_plans", "deadline_at", "TEXT").await?;
-    crate::ensure_column(pool, "group_plans", "error", "TEXT").await?;
+    crate::database::ensure_column(pool, "routines", "preauth_tools", "TEXT NOT NULL DEFAULT '[]'").await?;
+    crate::database::ensure_column(pool, "routines", "notify_url", "TEXT").await?;
+    crate::database::ensure_column(pool, "mcp_servers", "transport", "TEXT NOT NULL DEFAULT 'stdio'").await?;
+    crate::database::ensure_column(pool, "mcp_servers", "url", "TEXT").await?;
+    crate::database::ensure_column(pool, "mcp_servers", "sandbox", "INTEGER NOT NULL DEFAULT 0").await?;
+    crate::database::ensure_column(pool, "channels", "config_json", "TEXT NOT NULL DEFAULT '{}'").await?;
+    crate::database::ensure_column(pool, "background_tasks", "workdir", "TEXT").await?;
+    crate::database::ensure_column(pool, "background_tasks", "pty", "INTEGER NOT NULL DEFAULT 0").await?;
+    crate::database::ensure_column(pool, "background_tasks", "recovered_from", "TEXT").await?;
+    crate::database::ensure_column(pool, "skills", "files_json", "TEXT NOT NULL DEFAULT '[]'").await?;
+    crate::database::ensure_column(pool, "skills", "entrypoint", "TEXT").await?;
+    crate::database::ensure_column(pool, "bot_messages", "parent_session_id", "TEXT").await?;
+    crate::database::ensure_column(pool, "bot_messages", "parent_run_id", "TEXT").await?;
+    crate::database::ensure_column(pool, "group_plans", "max_concurrent", "INTEGER NOT NULL DEFAULT 0").await?;
+    crate::database::ensure_column(pool, "group_plans", "timeout_seconds", "INTEGER NOT NULL DEFAULT 0").await?;
+    crate::database::ensure_column(pool, "group_plans", "deadline_at", "TEXT").await?;
+    crate::database::ensure_column(pool, "group_plans", "error", "TEXT").await?;
     Ok(())
 }

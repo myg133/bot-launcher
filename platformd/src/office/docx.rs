@@ -5,7 +5,8 @@ use super::archive::{
     attr_any_ns, child_text, content_types_xml, parse_xml, read_zip, relationships_xml,
     write_zip, xml_escape_text,
 };
-use super::shared::{error, invalid_args, invalid_document, truncate_text, OfficeResult};
+use super::shared::{error, invalid_args, invalid_document, OfficeResult};
+use crate::text::truncate_text;
 
 // ─────────────────────────── DOCX ───────────────────────────
 

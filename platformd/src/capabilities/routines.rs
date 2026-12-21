@@ -1,4 +1,4 @@
-use super::common::{new_id, now_iso};
+use crate::helpers::{iso_now, new_id};
 use crate::cron::CronSchedule;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -138,7 +138,7 @@ pub async fn create_routine(
         None
     };
     let id = new_id("routine");
-    let now = now_iso();
+    let now = iso_now();
     sqlx::query(
         "INSERT INTO routines(id, bot_id, group_id, session_id, title, prompt, schedule, \
          timezone, enabled, next_run_at, preauth_tools, notify_url, created_at, updated_at) \
@@ -209,7 +209,7 @@ pub async fn update_routine(
     } else {
         None
     };
-    let now = now_iso();
+    let now = iso_now();
     sqlx::query(
         "UPDATE routines SET bot_id=?, group_id=?, title=?, prompt=?, schedule=?, timezone=?, \
          enabled=?, next_run_at=?, preauth_tools=?, notify_url=?, updated_at=? WHERE id=?",
@@ -247,7 +247,7 @@ pub async fn set_routine_enabled(
     } else {
         None
     };
-    let now = now_iso();
+    let now = iso_now();
     sqlx::query(
         "UPDATE routines SET enabled=?, next_run_at=?, updated_at=? WHERE id=?",
     )
@@ -302,7 +302,7 @@ pub async fn schedule_next_routine(
     error: Option<&str>,
 ) -> Result<Option<String>, sqlx::Error> {
     let next = next_run_for_timezone(&routine.schedule, Utc::now(), &routine.timezone).unwrap_or(None);
-    let now = now_iso();
+    let now = iso_now();
     sqlx::query(
         "UPDATE routines SET next_run_at=?, last_run_at=?, last_status=?, last_error=?, \
          updated_at=? WHERE id=?",
@@ -326,7 +326,7 @@ pub async fn record_routine_run(
     status: &str,
     error: Option<&str>,
 ) -> Result<(), sqlx::Error> {
-    let now = now_iso();
+    let now = iso_now();
     sqlx::query(
         "INSERT INTO routine_runs(id, routine_id, session_id, run_id, status, started_at, \
          finished_at, error) VALUES(?,?,?,?,?,?,?,?)",
@@ -382,7 +382,7 @@ pub async fn add_todo(
     due: Option<&str>,
 ) -> Result<Value, sqlx::Error> {
     let id = new_id("todo");
-    let now = now_iso();
+    let now = iso_now();
     sqlx::query(
         "INSERT INTO todos(id, session_id, bot_id, title, status, due, notes, created_at, updated_at) \
          VALUES(?,?,?,?,'open',?,'',?,?)",
@@ -445,7 +445,7 @@ pub async fn update_todo(
         .fetch_optional(pool)
         .await?;
     let Some(_row) = existing else { return Ok(None) };
-    let now = now_iso();
+    let now = iso_now();
     if let Some(status) = status {
         sqlx::query("UPDATE todos SET status = ?, updated_at = ? WHERE id = ?")
             .bind(status)

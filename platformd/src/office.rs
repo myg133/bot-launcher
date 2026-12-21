@@ -22,14 +22,13 @@ use docx::{
 };
 use pdf::{build_simple_pdf, decode_text, default_convert_path, extract_pdf};
 use pptx::{apply_pptx_ops, build_pptx, parse_pptx, pptx_markdown, pptx_text};
+use crate::text::truncate_text;
 use shared::{
-    check_revision, error, invalid_args, load_file, revision_of, truncate_text, write_file,
-    Format,
+    check_revision, error, invalid_args, load_file, revision_of, write_file, Format,
 };
 use xlsx::{apply_xlsx_ops, build_xlsx, parse_csv, parse_xlsx, xlsx_csv, xlsx_markdown, xlsx_text};
 
-#[allow(unused_imports)]
-pub use shared::{OfficeError, OfficeResult};
+pub use shared::OfficeResult;
 
 pub fn capabilities(format: Option<&str>) -> OfficeResult<Value> {
     let all = json!([

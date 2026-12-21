@@ -14,7 +14,6 @@ use axum::{Json, Router};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use sqlx::sqlite::SqlitePool;
 use sqlx::Row;
 use std::collections::{HashMap, HashSet};
@@ -74,17 +73,13 @@ use work_locations::*;
 pub use attachments::store_attachment;
 pub use embedding::{cosine_similarity, local_embedding};
 pub(crate) use group_plans::session_plan_values;
-#[allow(unused_imports)]
 pub use memory::{
-    link_memories, semantic_knowledge_search, semantic_memory_search,
-    sync_project_memories_from_file,
+    link_memories, semantic_knowledge_search, sync_project_memories_from_file,
 };
-#[allow(unused_imports)]
-pub use providers::{record_usage, resolve_runtime, session_cost_micros, RuntimeResolution};
+pub use providers::{record_usage, resolve_runtime, session_cost_micros};
 pub use routes::routes;
 pub use schema::migrate;
-#[allow(unused_imports)]
-pub use secrets::{lookup_secret, masked_vault_info, secret_delete, secret_names, secret_set};
+pub use secrets::{lookup_secret, masked_vault_info, secret_delete, secret_set};
 pub use startup::{routine_preauth_for_session, startup};
 pub(crate) use tasks::session_task_values;
 pub use tool_defs::build_tools;

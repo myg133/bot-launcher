@@ -6,6 +6,7 @@
 //! approves or rejects through the API/UI before they enter the memories table.
 
 use crate::capabilities;
+use crate::helpers::iso_now;
 use serde::Serialize;
 use sqlx::sqlite::SqlitePool;
 use sqlx::Row;
@@ -38,10 +39,6 @@ impl From<sqlx::Error> for ApproveError {
     fn from(error: sqlx::Error) -> Self {
         ApproveError::Db(error)
     }
-}
-
-fn now_iso() -> String {
-    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 
 pub async fn migrate(pool: &SqlitePool) -> Result<(), sqlx::Error> {
@@ -252,7 +249,7 @@ pub async fn extract_and_store(
             continue;
         }
         let id = format!("memp_{}", Uuid::new_v4().simple());
-        let now = now_iso();
+        let now = iso_now();
         let category = classify_memory(&candidate);
         let source_text: String = user_text.chars().take(500).collect();
         sqlx::query(
@@ -320,7 +317,7 @@ pub async fn approve_proposal(
         },
     )
     .await?;
-    let now = now_iso();
+    let now = iso_now();
     sqlx::query(
         "UPDATE memory_proposals SET status = 'approved', updated_at = ? \
          WHERE id = ? AND status = 'pending'",
@@ -340,7 +337,7 @@ pub async fn reject_proposal(pool: &SqlitePool, id: &str) -> Result<bool, sqlx::
         "UPDATE memory_proposals SET status = 'rejected', updated_at = ? \
          WHERE id = ? AND status = 'pending'",
     )
-    .bind(now_iso())
+    .bind(iso_now())
     .bind(id)
     .execute(pool)
     .await?;

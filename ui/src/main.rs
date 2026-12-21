@@ -1,6 +1,7 @@
 mod actions;
 mod app;
 mod chat;
+mod color;
 mod components;
 mod graph;
 mod helpers;

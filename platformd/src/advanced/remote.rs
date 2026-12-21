@@ -1,6 +1,7 @@
 //! Remote pairing and loopback command API.
 
 use super::*;
+use crate::crypto::sha256_hex;
 
 // ─────────────────────────── Remote pairing / phone control ───────────────────────────
 

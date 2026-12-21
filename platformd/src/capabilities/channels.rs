@@ -1,4 +1,4 @@
-use super::common::{new_id, now_iso};
+use crate::helpers::{iso_now, new_id};
 use serde::{Deserialize, Serialize};
 use sqlx::sqlite::SqlitePool;
 use sqlx::Row;
@@ -77,7 +77,7 @@ pub async fn create_channel(
     secret_hash: &str,
 ) -> Result<ChannelRow, sqlx::Error> {
     let id = new_id("ch");
-    let now = now_iso();
+    let now = iso_now();
     sqlx::query(
         "INSERT INTO channels(id, name, kind, session_id, reply_url, secret_hash, enabled, \
          created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
@@ -127,7 +127,7 @@ pub async fn update_channel(
     if let Some(enabled) = input.enabled {
         channel.enabled = enabled;
     }
-    let now = now_iso();
+    let now = iso_now();
     sqlx::query(
         "UPDATE channels SET name=?, kind=?, session_id=?, reply_url=?, enabled=?, updated_at=? \
          WHERE id=?",
@@ -152,7 +152,7 @@ pub async fn set_channel_session(
 ) -> Result<(), sqlx::Error> {
     sqlx::query("UPDATE channels SET session_id = ?, updated_at = ? WHERE id = ?")
         .bind(session_id)
-        .bind(now_iso())
+        .bind(iso_now())
         .bind(id)
         .execute(pool)
         .await?;
