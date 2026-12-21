@@ -539,7 +539,11 @@ async fn sse_post_heartbeat_stop(state: &AppState, run_id: &str) {
         "{}/v1/runs/{run_id}/heartbeat",
         state.inner.cfg.sidecar.url.trim_end_matches('/')
     );
-    let _ = sse_post_json(state, &url, &json!({"command": "stop"})).await;
+    let body = serde_json::to_value(HeartbeatRequest {
+        command: Some(HeartbeatRequestCommand::Stop),
+    })
+    .unwrap_or_else(|_| json!({"command": "stop"}));
+    let _ = sse_post_json(state, &url, &body).await;
 }
 
 fn sse_tool_error_body(event: &Value, callback_id: Option<&str>, error: &AppError) -> Value {

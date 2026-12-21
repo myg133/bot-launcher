@@ -175,6 +175,12 @@ impl Launcher {
                 if let Some(source) = engine.source.as_deref() {
                     meta_parts.push(format!("source={source}"));
                 }
+                if engine.supports_attachments == Some(true) {
+                    meta_parts.push("attachments".into());
+                }
+                if engine.supports_mcp == Some(true) {
+                    meta_parts.push("mcp".into());
+                }
                 let mut row = div()
                     .flex()
                     .flex_row()

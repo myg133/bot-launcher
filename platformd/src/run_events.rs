@@ -2,7 +2,9 @@
 //! updates, and structured output validation.
 
 use super::*;
-use crate::callback::{callback_id_for, load_and_verify_run, ok_receipt};
+use crate::callback::{
+    callback_id_for, load_and_verify_run, ok_receipt, record_agent_session_from_event,
+};
 use crate::recovery::build_recovery_run_request;
 
 fn preview_json_limit(value: &Value, max_chars: usize) -> String {
@@ -218,6 +220,7 @@ pub(super) async fn handle_settled(
     callback_id: Option<&str>,
 ) -> Result<Value, AppError> {
     let run = load_and_verify_run(state, event).await?;
+    record_agent_session_from_event(state, &run.run_id, event).await;
     let settled: SettledEvent = serde_json::from_value(event.clone())
         .map_err(|e| AppError::bad_request("INVALID_PAYLOAD", format!("settled 事件格式错误: {e}")))?;
     let cb_id = callback_id_for(callback_id);

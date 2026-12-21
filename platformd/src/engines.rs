@@ -77,6 +77,8 @@ pub(crate) async fn list_engines_handler(
         "engines": value.get("engines").cloned().unwrap_or_else(|| json!([])),
         "protocolVersions": value.get("protocolVersions").cloned().unwrap_or_else(|| json!([])),
         "limits": value.get("limits").cloned().unwrap_or(Value::Null),
+        "deliveryModes": value.get("deliveryModes").cloned().unwrap_or_else(|| json!([])),
+        "authRequired": value.get("authRequired").cloned().unwrap_or(json!(false)),
     })))
 }
 

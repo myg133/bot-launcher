@@ -232,7 +232,7 @@ async fn handle_tool_call(
         attempt_id: run.attempt_id.clone(),
         step_run_id: call.step_run_id.clone(),
         trace_id: call.trace_id.clone(),
-        callback_id: Some(cb_id.clone()),
+        callback_id: cb_id.clone(),
         session_id: call.session_id.clone(),
         tool_name: Some(call.tool_name.clone()),
         result: None,

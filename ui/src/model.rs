@@ -315,6 +315,9 @@ pub struct EngineCapabilityInfo {
     pub parser: Option<String>,
     pub model_source: Option<String>,
     pub source: Option<String>,
+    pub executable: Option<String>,
+    pub supports_attachments: Option<bool>,
+    pub supports_mcp: Option<bool>,
 }
 
 pub fn parse_engine_capabilities(v: &Value) -> Vec<EngineCapabilityInfo> {
@@ -332,6 +335,11 @@ pub fn parse_engine_capabilities(v: &Value) -> Vec<EngineCapabilityInfo> {
                     parser: opt_s(item, "parser").filter(|value| !value.is_empty()),
                     model_source: opt_s(item, "modelSource").filter(|value| !value.is_empty()),
                     source: opt_s(item, "source").filter(|value| !value.is_empty()),
+                    executable: opt_s(item, "executable").filter(|value| !value.is_empty()),
+                    supports_attachments: item
+                        .get("supportsAttachments")
+                        .and_then(Value::as_bool),
+                    supports_mcp: item.get("supportsMcp").and_then(Value::as_bool),
                 })
                 .collect()
         })

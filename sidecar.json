@@ -2,6 +2,7 @@
   "platform": {
     "callback_url": "http://127.0.0.1:9300/internal/callbacks"
   },
+  "discover_engines": true,
   "engines": {
     "fake": {
       "command": [

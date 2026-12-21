@@ -48,9 +48,9 @@ mod workspace;
 
 use agent_sidecar_contracts::{
     Attachment, CallbackReceipt, Error, HeartbeatReceipt, HeartbeatReceiptCommand, HeartbeatEvent,
-    RunRequest, Runtime, SchemaDocument, SettledEvent, StepAction, StepActionAction,
-    StepCompletedEvent, StepCompletedEventStatus, StepSpec, StepSpecDisplay, StepSpecRetry,
-    ToolCallEvent, ToolResultEvent, TurnEvent, PROTOCOL_VERSION,
+    HeartbeatRequest, HeartbeatRequestCommand, RunRequest, Runtime, SchemaDocument, SettledEvent,
+    StepAction, StepActionAction, StepCompletedEvent, StepCompletedEventStatus, StepSpec,
+    StepSpecDisplay, StepSpecRetry, ToolCallEvent, ToolResultEvent, TurnEvent, PROTOCOL_VERSION,
 };
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};

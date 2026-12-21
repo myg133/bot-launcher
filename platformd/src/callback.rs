@@ -110,6 +110,28 @@ pub(super) async fn load_and_verify_run(
     Ok(run)
 }
 
+pub(super) async fn record_agent_session_from_event(
+    state: &AppState,
+    run_id: &str,
+    event: &Value,
+) {
+    let Some(agent_session_id) = event
+        .get("agentSessionId")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    else {
+        return;
+    };
+    let _ = sqlx::query(
+        "UPDATE runs SET agent_session_id = COALESCE(?, agent_session_id) WHERE run_id = ?",
+    )
+    .bind(agent_session_id)
+    .bind(run_id)
+    .execute(&state.inner.pool)
+    .await;
+}
+
 pub(super) fn callback_id_for(event_callback_id: Option<&str>) -> String {
     event_callback_id
         .map(str::to_string)

@@ -2,7 +2,9 @@
 //! approval suspension, final step output, and run usage recording.
 
 use super::*;
-use crate::callback::{callback_id_for, load_and_verify_run};
+use crate::callback::{
+    callback_id_for, load_and_verify_run, record_agent_session_from_event,
+};
 use crate::run_events::{output_to_text, upsert_assistant_message, validate_output};
 
 fn step_action_receipt_full(
@@ -163,6 +165,7 @@ pub(super) async fn handle_step_completed(
     callback_id: Option<&str>,
 ) -> Result<Value, AppError> {
     let run = load_and_verify_run(state, event).await?;
+    record_agent_session_from_event(state, &run.run_id, event).await;
     if run.is_terminal() {
         return Err(AppError::conflict("RUN_TERMINAL", "run 已收尾，不再裁决步骤"));
     }

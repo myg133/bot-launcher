@@ -98,7 +98,11 @@ class StubSidecar:
                                 "concurrencyTotal": 8,
                                 "concurrencyPerEngine": 4,
                                 "timeoutSeconds": 600,
+                                "attachmentsMaxCount": 16,
+                                "attachmentsMaxBytes": 33554432,
                             },
+                            "deliveryModes": ["callback", "sse"],
+                            "authRequired": state.required_token is not None,
                         },
                     )
                 else:
@@ -191,7 +195,23 @@ class StubSidecar:
                 "available": True,
                 "version": pi_version,
                 "parser": "pi",
+                "source": "config",
+                "executable": "/usr/local/bin/pi",
                 "supportsResume": True,
+                "supportsAttachments": True,
+                "supportsMcp": True,
+                "modelSource": "engine",
+            },
+            {
+                "name": "omp",
+                "available": True,
+                "version": "omp 1.0.0",
+                "parser": "omp",
+                "source": "discovered",
+                "executable": "/usr/local/bin/omp",
+                "supportsResume": True,
+                "supportsAttachments": False,
+                "supportsMcp": False,
                 "modelSource": "engine",
             },
             {
@@ -199,6 +219,7 @@ class StubSidecar:
                 "available": False,
                 "unavailableReason": "可执行文件未找到: missing-cli",
                 "parser": "generic",
+                "source": "config",
             },
         ]
 
@@ -9295,11 +9316,20 @@ class PlatformdCase(unittest.TestCase):
         self.assertEqual(status, 200, payload)
         self.assertEqual(payload["protocolVersions"], [1, 2])
         self.assertEqual(payload["limits"]["concurrencyTotal"], 8)
+        self.assertEqual(payload["limits"]["attachmentsMaxCount"], 16)
+        self.assertEqual(payload["limits"]["attachmentsMaxBytes"], 33554432)
+        self.assertEqual(payload["deliveryModes"], ["callback", "sse"])
+        self.assertTrue(payload["authRequired"])
         engines = {engine["name"]: engine for engine in payload["engines"]}
         self.assertTrue(engines["pi"]["available"])
         self.assertEqual(engines["pi"]["version"], "1.10.0")
         self.assertEqual(engines["pi"]["parser"], "pi")
+        self.assertEqual(engines["pi"]["source"], "config")
         self.assertEqual(engines["pi"]["modelSource"], "engine")
+        self.assertTrue(engines["pi"]["supportsAttachments"])
+        self.assertTrue(engines["pi"]["supportsMcp"])
+        self.assertEqual(engines["omp"]["source"], "discovered")
+        self.assertEqual(engines["omp"]["parser"], "omp")
         self.assertFalse(engines["missing-cli"]["available"])
         self.assertIn("未找到", engines["missing-cli"]["unavailableReason"])
 
@@ -9307,6 +9337,7 @@ class PlatformdCase(unittest.TestCase):
         self.assertEqual(status, 200, refreshed)
         refreshed_engines = {engine["name"]: engine for engine in refreshed["engines"]}
         self.assertEqual(refreshed_engines["pi"]["version"], "1.10.1")
+        self.assertEqual(refreshed_engines["omp"]["source"], "discovered")
         self.assertEqual(self.stub.engine_refresh_count, 1)
         request = next(
             req
@@ -9316,6 +9347,31 @@ class PlatformdCase(unittest.TestCase):
         self.assertEqual(
             request["headers"].get("authorization"),
             "Bearer sidecar-secret",
+        )
+
+        session = self.create_session({"title": "v2.1 会话绑定"})
+        run = self.create_run(session["id"], "检查 agentSessionId")
+        step = self.base_event(run, "step_completed", "cb-v21-step")
+        step.update(
+            {
+                "status": "submitted",
+                "output": {"text": "完成"},
+                "agentSessionId": "agent_v21_bind",
+            }
+        )
+        status, receipt = self.callback(step)
+        self.assertEqual(status, 200, receipt)
+        settled = self.base_event(run, "settled", "cb-v21-settled")
+        settled.update(
+            {
+                "runtimeStatus": "completed",
+                "agentSessionId": "agent_v21_bind",
+            }
+        )
+        status, _ = self.callback(settled)
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            self.run_view(run["run_id"])["agentSessionId"], "agent_v21_bind"
         )
 
     def test_screenshot_retention_cleanup(self) -> None:
