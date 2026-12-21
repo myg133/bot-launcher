@@ -1,0 +1,529 @@
+use super::*;
+
+impl Launcher {
+    pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let (cmd_tx, cmd_rx) = mpsc::channel();
+        let (evt_tx, evt_rx) = mpsc::channel();
+        worker::spawn(worker::DEFAULT_URL.to_string(), cmd_rx, evt_tx);
+
+        let msg_input = cx.new(|cx| {
+            TextInput::new_multiline(
+                "输入消息…（Ctrl+Enter 发送，Enter 换行）",
+                "",
+                4,
+                window,
+                cx,
+            )
+        });
+        let question_input = cx.new(|cx| {
+            TextInput::new("输入回答或人工接管补充说明（可选）", "", window, cx)
+        });
+        let rename_input = cx.new(|cx| TextInput::new("会话标题", "", window, cx));
+        let model_id_input = cx.new(|cx| TextInput::new("模型 ID（可选）", "", window, cx));
+        let base_url_input = cx.new(|cx| TextInput::new("Base URL（可选）", "", window, cx));
+        let token_env_input = cx.new(|cx| TextInput::new("Token 环境变量名（可选）", "", window, cx));
+        let budget_input = cx.new(|cx| TextInput::new("180", "", window, cx));
+        let heartbeat_input = cx.new(|cx| TextInput::new("5", "", window, cx));
+        let lease_input = cx.new(|cx| TextInput::new("30", "", window, cx));
+        let hotkey_input = cx.new(|cx| TextInput::new("$mod+Shift+p", "", window, cx));
+        let width_input = cx.new(|cx| TextInput::new("680", "", window, cx));
+        let height_input = cx.new(|cx| TextInput::new("460", "", window, cx));
+        let hub_title_input = cx.new(|cx| TextInput::new("Bot 名称", "", window, cx));
+        let hub_desc_input = cx.new(|cx| TextInput::new("描述（可选）", "", window, cx));
+        let hub_content_input =
+            cx.new(|cx| TextInput::new_multiline("系统提示词（可选）", "", 4, window, cx));
+        let hub_extra_input = cx.new(|cx| TextInput::new("模型 ID（可选）", "", window, cx));
+        let computer_rule_app =
+            cx.new(|cx| TextInput::new("应用 ID / 包名（如 firefox）", "", window, cx));
+        let provider_default_model_input =
+            cx.new(|cx| TextInput::new("默认模型（可选）", "", window, cx));
+        let provider_token_env_input =
+            cx.new(|cx| TextInput::new("Token 环境变量名（可选）", "", window, cx));
+        let provider_api_key_input =
+            cx.new(|cx| TextInput::new("API Key（仅内存，可选）", "", window, cx));
+        let provider_price_in_input =
+            cx.new(|cx| TextInput::new("输入价格（微单位/1K tokens）", "", window, cx));
+        let provider_price_out_input =
+            cx.new(|cx| TextInput::new("输出价格（微单位/1K tokens）", "", window, cx));
+        let focus_handle = cx.focus_handle();
+
+        let mut launcher = Self {
+            cmd_tx,
+            snapshot: Snapshot::default(),
+            msg_input,
+            question_input,
+            rename_input,
+            model_id_input,
+            base_url_input,
+            token_env_input,
+            budget_input,
+            heartbeat_input,
+            lease_input,
+            hotkey_input,
+            width_input,
+            height_input,
+            engine: String::new(),
+            sandbox_mode: "auto".into(),
+            ui_scale: 1.0,
+            show_advanced_settings: false,
+            show_all_tools: false,
+            show_category_permissions: false,
+            reload_settings_on_next_snapshot: false,
+            sandbox_network: false,
+            settings_loaded: false,
+            allowed_tools: Vec::new(),
+            auto_approve_tools: Vec::new(),
+            category_permissions: HashMap::new(),
+            mcp_permission: "never".into(),
+            security_preset: "custom".into(),
+            policy_touched: HashSet::new(),
+            vision_enabled: false,
+            vision_auto_install: true,
+            vision_models: vec!["yolo11n".into(), "ppocrv4".into()],
+            vision_payload: None,
+            show_settings: false,
+            show_tasks: false,
+            renaming: false,
+            rename_id: None,
+            delete_confirm_id: None,
+            settings_error: None,
+            settings_notice: None,
+            action_error: None,
+            pending_send: None,
+            thinking_expanded: HashMap::new(),
+            messages_scroll: gpui::ScrollHandle::new(),
+            scroll_key: String::new(),
+            pending_resize: None,
+            pending_scale: None,
+            pending_focus_input: false,
+            show_hub: false,
+            show_hub_form: false,
+            hub_tab: HubTab::Bots,
+            hub_data: None,
+            hub_extra: None,
+            hub_agent_scroll: gpui::ScrollHandle::new(),
+            hub_bot_roles: None,
+            hub_bot_role: None,
+            hub_error: None,
+            hub_notice: None,
+            hub_title_input,
+            hub_desc_input,
+            hub_content_input,
+            hub_extra_input,
+            computer_rules: None,
+            computer_rule_app,
+            agent_form_mode: "provider".into(),
+            provider_default_model_input,
+            provider_token_env_input,
+            provider_api_key_input,
+            provider_price_in_input,
+            provider_price_out_input,
+            group_coordinator: None,
+            group_members: Vec::new(),
+            hub_bot_model: String::new(),
+            hub_memory_category: "work".into(),
+            hub_memory_scope: "bot".into(),
+            hub_knowledge_scope: "bot".into(),
+            hub_routine_timezone: "local".into(),
+            hub_channel_kind: "webhook".into(),
+            hub_channel_session: String::new(),
+            _focus_handle: focus_handle,
+        };
+        launcher.start_event_loop(cx, evt_rx);
+        launcher
+    }
+
+    pub(crate) fn start_event_loop(
+        &mut self,
+        cx: &mut Context<Self>,
+        events: mpsc::Receiver<Event>,
+    ) {
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(45))
+                    .await;
+                let mut batch = Vec::new();
+                while let Ok(event) = events.try_recv() {
+                    batch.push(event);
+                }
+                if batch.is_empty() {
+                    continue;
+                }
+                if this
+                    .update(cx, |launcher, cx| launcher.on_events(batch, cx))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    pub(crate) fn on_events(&mut self, events: Vec<Event>, cx: &mut Context<Self>) {
+        for event in events {
+            match event {
+                Event::Snapshot(snapshot) => self.apply_snapshot(snapshot, cx),
+                Event::SendAccepted => {
+                    self.pending_send = None;
+                    self.action_error = None;
+                }
+                Event::RenameDone(Ok(())) => {
+                    self.renaming = false;
+                    self.rename_id = None;
+                    self.action_error = None;
+                    self.pending_focus_input = true;
+                }
+                Event::RenameDone(Err(error)) => {
+                    self.action_error = Some(error);
+                }
+                Event::SessionDeleted(Ok(_)) => {
+                    self.delete_confirm_id = None;
+                    self.action_error = None;
+                    self.pending_focus_input = true;
+                }
+                Event::SessionDeleted(Err(error)) => {
+                    self.delete_confirm_id = None;
+                    self.action_error = Some(error);
+                }
+                Event::Saved(Ok(payload)) => {
+                    self.settings_error = None;
+                    self.settings_notice = Some("设置已保存".into());
+                    self.snapshot.settings = Some(payload.clone());
+                    self.apply_settings_payload(&payload, cx);
+                    if self.show_hub && self.hub_tab == HubTab::Agent {
+                        self.hub_notice = Some("默认 Provider 已更新".into());
+                        self.hub_error = None;
+                        self.load_hub_tab(cx);
+                    }
+                }
+                Event::Saved(Err(error)) => {
+                    if self.show_hub && self.hub_tab == HubTab::Agent {
+                        self.hub_notice = None;
+                        self.hub_error = Some(error.clone());
+                    }
+                    self.settings_notice = None;
+                    self.settings_error = Some(error);
+                }
+                Event::ActionError(error) => {
+                    if let Some(text) = self.pending_send.take() {
+                        if TextInput::value(&self.msg_input, cx).trim().is_empty() {
+                            TextInput::set_value(&self.msg_input, text, cx);
+                        }
+                    }
+                    self.action_error = Some(error);
+                }
+                Event::ApiResult { tag, result } => match tag.as_str() {
+                    "hub" => match result {
+                        Ok(value) => {
+                            self.hub_data = Some(value);
+                            self.hub_error = None;
+                        }
+                        Err(error) => {
+                            self.hub_error = Some(error);
+                        }
+                    },
+                    "hub_extra" => {
+                        if let Ok(value) = result {
+                            self.hub_extra = Some(value);
+                        }
+                    }
+                    "computer_rules" => match result {
+                        Ok(value) => {
+                            self.computer_rules = Some(value);
+                        }
+                        Err(error) => {
+                            self.action_error = Some(format!("读取电脑应用规则失败：{error}"));
+                        }
+                    },
+                    "computer_rule_mutation" => match result {
+                        Ok(_) => {
+                            self.action_error = None;
+                            TextInput::clear(&self.computer_rule_app, cx);
+                            self.load_computer_rules();
+                            let _ = self.cmd_tx.send(Command::Refresh);
+                        }
+                        Err(error) => {
+                            self.action_error = Some(format!("保存电脑应用规则失败：{error}"));
+                        }
+                    },
+                    "vision_install" => match result {
+                        Ok(value) => {
+                            self.settings_error = None;
+                            let state = value
+                                .get("state")
+                                .and_then(Value::as_str)
+                                .unwrap_or("downloading");
+                            self.settings_notice = Some(format!("模型安装任务已启动（{state}）"));
+                            let _ = self.cmd_tx.send(Command::Refresh);
+                        }
+                        Err(error) => {
+                            self.settings_notice = None;
+                            self.settings_error = Some(format!("模型安装失败：{error}"));
+                        }
+                    },
+                    "bot_roles" => match result {
+                        Ok(value) => {
+                            self.hub_bot_roles = Some(parse_bot_roles(&value));
+                        }
+                        Err(error) => {
+                            if self.hub_bot_roles.is_none() {
+                                self.hub_bot_roles = Some(Vec::new());
+                            }
+                            self.hub_error = Some(format!("内置 Bot 模板加载失败：{error}"));
+                        }
+                    },
+                    "hub_mutation" => match result {
+                        Ok(value) => {
+                            self.hub_notice = Some(
+                                value
+                                    .get("secret")
+                                    .and_then(Value::as_str)
+                                    .map(|secret| {
+                                        format!(
+                                            "渠道已创建 · 密钥仅显示一次: {secret}"
+                                        )
+                                    })
+                                    .unwrap_or_else(|| "操作成功".into()),
+                            );
+                            self.hub_error = None;
+                            self.show_hub_form = false;
+                            self.reset_hub_choices();
+                            TextInput::clear(&self.hub_title_input, cx);
+                            TextInput::clear(&self.hub_desc_input, cx);
+                            TextInput::clear(&self.hub_content_input, cx);
+                            TextInput::clear(&self.hub_extra_input, cx);
+                            self.clear_provider_inputs(cx);
+                            let _ = self.cmd_tx.send(Command::Refresh);
+                            self.load_hub_tab(cx);
+                        }
+                        Err(error) => {
+                            self.hub_notice = None;
+                            self.hub_error = Some(error);
+                        }
+                    },
+                    "provider_created" => match result {
+                        Ok(_) => {
+                            self.hub_notice = Some("模型 Provider 已添加".into());
+                            self.hub_error = None;
+                            self.show_hub_form = false;
+                            self.reset_hub_choices();
+                            TextInput::clear(&self.hub_title_input, cx);
+                            TextInput::clear(&self.hub_desc_input, cx);
+                            TextInput::clear(&self.hub_content_input, cx);
+                            TextInput::clear(&self.hub_extra_input, cx);
+                            self.clear_provider_inputs(cx);
+                            let _ = self.cmd_tx.send(Command::Refresh);
+                            self.load_hub_tab(cx);
+                        }
+                        Err(error) => {
+                            self.hub_notice = None;
+                            self.hub_error = Some(error);
+                        }
+                    },
+                    "approval" => match result {
+                        Ok(_) => {
+                            self.action_error = None;
+                            let _ = self.cmd_tx.send(Command::Refresh);
+                        }
+                        Err(error) => {
+                            self.action_error = Some(error);
+                        }
+                    },
+                    "task_action" => match result {
+                        Ok(_) => {
+                            self.action_error = None;
+                            let _ = self.cmd_tx.send(Command::Refresh);
+                        }
+                        Err(error) => {
+                            self.action_error = Some(error);
+                        }
+                    },
+                    "user_question" => match result {
+                        Ok(_) => {
+                            self.action_error = None;
+                            TextInput::clear(&self.question_input, cx);
+                            let _ = self.cmd_tx.send(Command::Refresh);
+                        }
+                        Err(error) => {
+                            self.action_error = Some(error);
+                        }
+                    },
+                    "computer_stop"
+                    | "computer_pause"
+                    | "computer_resume"
+                    | "computer_foreground"
+                    | "computer_confirmation"
+                    | "computer_emergency_stop" => match result {
+                        Ok(_) => {
+                            self.action_error = None;
+                            let _ = self.cmd_tx.send(Command::Refresh);
+                        }
+                        Err(error) => {
+                            self.action_error = Some(error);
+                        }
+                    },
+                    _ => {}
+                },
+            }
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn apply_snapshot(&mut self, snapshot: Snapshot, cx: &mut Context<Self>) {
+        let incoming_settings = snapshot
+            .settings
+            .as_ref()
+            .map(|payload| payload.settings.clone());
+        let current_settings = self
+            .snapshot
+            .settings
+            .as_ref()
+            .map(|payload| payload.settings.clone());
+        let settings_changed = incoming_settings != current_settings;
+        if !self.settings_loaded
+            || self.reload_settings_on_next_snapshot
+            || (settings_changed && !self.show_settings)
+        {
+            if let Some(payload) = snapshot.settings.as_ref() {
+                self.apply_settings_payload(payload, cx);
+                self.reload_settings_on_next_snapshot = false;
+            }
+        } else if settings_changed && self.show_settings {
+            self.settings_notice =
+                Some("检测到配置已更新，可点击「重新读取」载入最新值".into());
+        }
+        if self.snapshot.selected_id != snapshot.selected_id {
+            self.renaming = false;
+            self.rename_id = None;
+            self.delete_confirm_id = None;
+        }
+        let scroll_key = snapshot
+            .detail
+            .as_ref()
+            .map(|detail| {
+                format!(
+                    "{}:{}:{}:{}",
+                    detail.id,
+                    detail.messages.len(),
+                    detail
+                        .latest_run
+                        .as_ref()
+                        .map(|run| run.provisional_text.len())
+                        .unwrap_or(0),
+                    detail
+                        .latest_run
+                        .as_ref()
+                        .map(|run| run.thinking_text.len())
+                        .unwrap_or(0)
+                )
+            })
+            .unwrap_or_default();
+        let should_scroll = scroll_key != self.scroll_key;
+        self.scroll_key = scroll_key;
+        self.vision_payload = snapshot.vision.clone();
+        self.snapshot = snapshot;
+        if should_scroll {
+            self.messages_scroll.scroll_to_bottom();
+        }
+    }
+
+    pub(crate) fn apply_settings_payload(
+        &mut self,
+        payload: &SettingsPayload,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(settings) = model::parse_settings(&payload.settings) else {
+            return;
+        };
+        self.engine = settings.runtime.engine;
+        TextInput::set_value(
+            &self.model_id_input,
+            settings.runtime.model_id.unwrap_or_default(),
+            cx,
+        );
+        TextInput::set_value(
+            &self.base_url_input,
+            settings.runtime.base_url.unwrap_or_default(),
+            cx,
+        );
+        TextInput::set_value(
+            &self.token_env_input,
+            settings.runtime.model_token_env.unwrap_or_default(),
+            cx,
+        );
+        TextInput::set_value(
+            &self.budget_input,
+            settings.runtime.budget_seconds.to_string(),
+            cx,
+        );
+        TextInput::set_value(
+            &self.heartbeat_input,
+            settings.runtime.heartbeat_interval_seconds.to_string(),
+            cx,
+        );
+        TextInput::set_value(
+            &self.lease_input,
+            settings.runtime.lease_seconds.to_string(),
+            cx,
+        );
+        TextInput::set_value(&self.hotkey_input, settings.ui.hotkey, cx);
+        TextInput::set_value(&self.width_input, settings.ui.width.to_string(), cx);
+        TextInput::set_value(&self.height_input, settings.ui.height.to_string(), cx);
+        self.sandbox_mode = settings.sandbox.mode;
+        self.sandbox_network = settings.sandbox.network;
+        self.ui_scale = settings.ui.scale;
+        if self.ui_scale.is_finite() && (0.75..=1.5).contains(&self.ui_scale) {
+            self.pending_scale = Some(self.ui_scale);
+        }
+        self.allowed_tools = settings.policy.allowed_tools;
+        self.auto_approve_tools = settings.policy.auto_approve_tools;
+        self.category_permissions = settings.policy.category_permissions;
+        self.mcp_permission = if settings.policy.mcp_permission.trim().is_empty() {
+            "never".into()
+        } else {
+            settings.policy.mcp_permission
+        };
+        self.security_preset = if settings.policy.security_preset.trim().is_empty() {
+            "custom".into()
+        } else {
+            settings.policy.security_preset.clone()
+        };
+        self.policy_touched.clear();
+        self.vision_enabled = settings.vision.enabled;
+        self.vision_auto_install = settings.vision.auto_install;
+        self.vision_models = settings.vision.models;
+        if settings.ui.width >= 360
+            && settings.ui.width <= 2400
+            && settings.ui.height >= 240
+            && settings.ui.height <= 1600
+        {
+            self.pending_resize = Some((settings.ui.width as f32, settings.ui.height as f32));
+        }
+        self.settings_loaded = true;
+    }
+
+    pub(crate) fn hide_window(&mut self, window: &mut Window, _cx: &mut Context<Self>) {
+        #[cfg(target_os = "linux")]
+        let moved_to_scratchpad = std::process::Command::new("i3-msg")
+            .args(["-q", "[class=\"pibot-launcher\"] move scratchpad"])
+            .status()
+            .map(|status| status.success())
+            .unwrap_or(false);
+        #[cfg(not(target_os = "linux"))]
+        let moved_to_scratchpad = false;
+        if !moved_to_scratchpad {
+            window.minimize_window();
+        }
+    }
+
+    pub(crate) fn api_request(&self, tag: &str, method: &str, path: String, body: Option<Value>) {
+        let _ = self.cmd_tx.send(Command::Api {
+            tag: tag.to_string(),
+            method: method.to_string(),
+            path,
+            body,
+        });
+    }
+}

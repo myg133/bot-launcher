@@ -1,0 +1,313 @@
+use super::*;
+
+impl Launcher {
+    pub(crate) fn render_thinking_block(
+        &self,
+        key: &str,
+        text: &str,
+        streaming: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let open = self.thinking_expanded.get(key).copied().unwrap_or(streaming);
+        let toggle_key = key.to_string();
+        let header = div()
+            .id(format!("thinking-toggle-{key}"))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .w_full()
+            .cursor_pointer()
+            .hover(|style| style.opacity(0.86))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let current = this
+                    .thinking_expanded
+                    .get(&toggle_key)
+                    .copied()
+                    .unwrap_or(streaming);
+                this.thinking_expanded
+                    .insert(toggle_key.clone(), !current);
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .flex_none()
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .child(if open { "▾" } else { "▸" }),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .child(if streaming {
+                        format!("思考过程 · 生成中 · {} 字", text.chars().count())
+                    } else {
+                        format!("思考过程 · {} 字", text.chars().count())
+                    }),
+            );
+        let mut block = div()
+            .flex()
+            .flex_col()
+            .gap(dp(4.))
+            .w_full()
+            .px_3()
+            .py_2()
+            .rounded(dp(8.))
+            .bg(rgb(0x111720))
+            .border_1()
+            .border_color(rgb(0x253041))
+            .child(header);
+        if open {
+            let rendered = if streaming {
+                format!("{}▍", text.trim_end())
+            } else {
+                text.to_string()
+            };
+            block = block.child(
+                div()
+                    .whitespace_normal()
+                    .text_size(dp(12.))
+                    .line_height(dp(18.))
+                    .text_color(rgb(0x9aa7b8))
+                    .child(rendered),
+            );
+        }
+        block
+    }
+
+    pub(crate) fn render_messages(&mut self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let mut list = div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .w_full()
+            .px_4()
+            .py_3();
+
+        if let Some(detail) = self.snapshot.detail.as_ref() {
+            if detail.messages.is_empty() {
+                list = list.child(
+                    div()
+                        .w_full()
+                        .py_8()
+                        .text_center()
+                        .text_sm()
+                        .text_color(rgb(MUTED))
+                        .child("还没有消息。输入内容后按 Ctrl+Enter 发送。"),
+                );
+            }
+            for message in &detail.messages {
+                let hidden_raw_structured = detail.latest_run.as_ref().is_some_and(|run| {
+                    message.role == "assistant"
+                        && message.run_id.as_deref() == Some(run.run_id.as_str())
+                        && run.output.as_ref().and_then(value_primary_text).is_none()
+                        && run.output.as_ref().and_then(structured_extra).is_some()
+                });
+                let message_key = message
+                    .run_id
+                    .clone()
+                    .unwrap_or_else(|| format!("msg:{}", message.id));
+                let tool_events: Vec<&model::RunEventView> = message
+                    .events
+                    .iter()
+                    .filter(|event| event.kind == "tool")
+                    .collect();
+                if hidden_raw_structured {
+                    let mut column = div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .w_full()
+                        .max_w(relative(0.9));
+                    if message.role == "assistant" && !message.thinking_text.trim().is_empty() {
+                        column = column.child(self.render_thinking_block(
+                            &message_key,
+                            &message.thinking_text,
+                            false,
+                            cx,
+                        ));
+                    }
+                    for event in tool_events {
+                        column = column.child(tool_call_block(event));
+                    }
+                    column = column.child(
+                        div()
+                            .px_3()
+                            .py_2()
+                            .rounded(dp(8.))
+                            .bg(rgb(ASSISTANT_BUBBLE))
+                            .border_1()
+                            .border_color(rgb(BORDER))
+                            .text_sm()
+                            .text_color(rgb(MUTED))
+                            .child("结构化结果已生成，请在「任务」中查看。"),
+                    );
+                    list = list
+                        .child(div().flex().w_full().justify_start().child(column));
+                    continue;
+                }
+                let is_user = message.role == "user";
+                let is_warning = message.text.starts_with("⚠️");
+                let is_muted = message.text == "（已取消）" || message.text == "（已完成）";
+                let text_color = if is_warning {
+                    DANGER
+                } else if is_muted {
+                    MUTED
+                } else {
+                    TEXT
+                };
+                let bubble = div()
+                    .px_3()
+                    .py_2()
+                    .rounded(dp(8.))
+                    .bg(rgb(if is_user {
+                        USER_BUBBLE
+                    } else {
+                        ASSISTANT_BUBBLE
+                    }))
+                    .border_1()
+                    .border_color(rgb(if is_user { 0x33415c } else { BORDER }))
+                    .child(
+                        div()
+                            .whitespace_normal()
+                            .text_size(dp(13.))
+                            .line_height(dp(19.))
+                            .text_color(rgb(text_color))
+                            .child(message.text.clone()),
+                    );
+                if is_user {
+                    list = list.child(
+                        div()
+                            .flex()
+                            .w_full()
+                            .justify_end()
+                            .child(div().max_w(relative(0.9)).child(bubble)),
+                    );
+                } else {
+                    let mut column = div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .w_full()
+                        .max_w(relative(0.9));
+                    if !message.thinking_text.trim().is_empty() {
+                        column = column.child(self.render_thinking_block(
+                            &message_key,
+                            &message.thinking_text,
+                            false,
+                            cx,
+                        ));
+                    }
+                    for event in tool_events {
+                        column = column.child(tool_call_block(event));
+                    }
+                    column = column.child(bubble);
+                    list = list
+                        .child(div().flex().w_full().justify_start().child(column));
+                }
+            }
+            if let Some(run) = detail.latest_run.as_ref() {
+                let has_run_message = detail.messages.iter().any(|message| {
+                    message.role == "assistant"
+                        && message.run_id.as_deref() == Some(run.run_id.as_str())
+                });
+                if !has_run_message {
+                    let active = model::run_is_active(run);
+                    let thinking = run.thinking_text.trim();
+                    let answer = if active {
+                        streaming_text(&run.provisional_text)
+                            .filter(|text| !text.trim().is_empty())
+                    } else {
+                        run.output
+                            .as_ref()
+                            .and_then(value_primary_text)
+                            .filter(|text| !text.trim().is_empty())
+                    };
+                    let tool_events: Vec<&model::RunEventView> = run
+                        .events
+                        .iter()
+                        .filter(|event| event.kind == "tool")
+                        .collect();
+                    if !thinking.is_empty() || answer.is_some() || !tool_events.is_empty() {
+                        let mut column = div()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .w_full()
+                            .max_w(relative(0.9));
+                        if !thinking.is_empty() {
+                            column = column.child(self.render_thinking_block(
+                                &run.run_id,
+                                &run.thinking_text,
+                                active,
+                                cx,
+                            ));
+                        }
+                        for event in tool_events {
+                            column = column.child(tool_call_block(event));
+                        }
+                        if let Some(text) = answer {
+                            column = column.child(answer_bubble(text, active));
+                        }
+                        list = list
+                            .child(div().flex().w_full().justify_start().child(column));
+                    }
+                }
+            }
+        } else if self.snapshot.online {
+            list = list.child(
+                div()
+                    .w_full()
+                    .py_8()
+                    .text_center()
+                    .text_sm()
+                    .text_color(rgb(MUTED))
+                    .child("选择左侧会话，或直接输入消息开始新对话。"),
+            );
+        }
+
+        div()
+            .id("messages-scroll")
+            .flex_1()
+            .min_h(px(0.))
+            .w_full()
+            .overflow_y_scroll()
+            .track_scroll(&self.messages_scroll)
+            .child(list)
+    }
+
+    pub(crate) fn render_run_details(&self, run: &model::RunView) -> Option<Div> {
+        let mut has_content = false;
+        let mut card = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .w_full()
+            .p_3()
+            .rounded(dp(8.))
+            .bg(rgb(CARD))
+            .border_1()
+            .border_color(rgb(BORDER));
+        if let Some(extra) = run.output.as_ref().and_then(structured_extra) {
+            card = card.child(structured_block("结构化结果", &extra));
+            has_content = true;
+        }
+        if let Some(details) = run
+            .error
+            .as_ref()
+            .and_then(|error| error.get("details"))
+            .filter(|details| !details.is_null())
+        {
+            card = card.child(json_block("错误详情", details));
+            has_content = true;
+        }
+        if let Some(usage) = run.usage.as_ref().filter(|usage| usage_has_content(usage)) {
+            card = card.child(usage_block(usage));
+            has_content = true;
+        }
+        has_content.then_some(card)
+    }
+}

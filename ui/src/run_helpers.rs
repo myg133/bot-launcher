@@ -1,0 +1,429 @@
+use super::*;
+
+pub(crate) fn tool_call_block(event: &model::RunEventView) -> Div {
+    let color = match event.status.as_str() {
+        "completed" => SUCCESS,
+        "failed" | "denied" => DANGER,
+        "approval_required" | "suspended" | "running" | "requested" => ACCENT,
+        _ => MUTED,
+    };
+    let status = model::run_event_status_label(&event.status);
+    let title = format!(
+        "工具调用 · {}",
+        event.tool_name.as_deref().unwrap_or("未知工具")
+    );
+    let mut block = div()
+        .flex()
+        .flex_col()
+        .gap(dp(4.))
+        .w_full()
+        .px_3()
+        .py_2()
+        .rounded(dp(8.))
+        .bg(rgb(0x121821))
+        .border_1()
+        .border_color(rgb(BORDER))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .w_full()
+                .child(div().flex_none().size(dp(7.)).rounded_full().bg(rgb(color)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .truncate()
+                        .text_xs()
+                        .text_color(rgb(TEXT))
+                        .child(title),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .text_xs()
+                        .text_color(rgb(color))
+                        .child(status),
+                ),
+        );
+    if let Some(args) = event.args.as_ref() {
+        block = block.child(
+            div()
+                .whitespace_normal()
+                .text_xs()
+                .text_color(rgb(0xb8c4d6))
+                .child(format!("参数: {}", trace_value_preview(args))),
+        );
+    }
+    if let Some(result) = event.result.as_ref() {
+        block = block.child(
+            div()
+                .whitespace_normal()
+                .text_xs()
+                .text_color(rgb(0xa9c9b8))
+                .child(format!("结果: {}", trace_value_preview(result))),
+        );
+    }
+    if let Some(error) = event.error.as_ref() {
+        block = block.child(
+            div()
+                .whitespace_normal()
+                .text_xs()
+                .text_color(rgb(DANGER))
+                .child(format!(
+                    "错误: {}",
+                    short_text(&model::error_text(error), 220)
+                )),
+        );
+    }
+    block
+}
+
+pub(crate) fn task_status_label(status: &str) -> &'static str {
+    match status {
+        "pending" => "等待",
+        "running" | "dispatched" => "运行中",
+        "completed" => "已完成",
+        "failed" => "失败",
+        "cancelled" => "已取消",
+        "paused" => "已暂停",
+        "draft" => "草稿",
+        _ => "处理中",
+    }
+}
+
+pub(crate) fn task_status_color(status: &str) -> u32 {
+    match status {
+        "completed" => SUCCESS,
+        "failed" => DANGER,
+        "cancelled" => MUTED,
+        "running" | "dispatched" | "pending" | "paused" => ACCENT,
+        _ => MUTED,
+    }
+}
+
+pub(crate) fn answer_bubble(text: String, streaming: bool) -> Div {
+    let rendered = if streaming {
+        format!("{text}▍")
+    } else {
+        text
+    };
+    div()
+        .w_full()
+        .px_3()
+        .py_2()
+        .rounded(dp(8.))
+        .bg(rgb(ASSISTANT_BUBBLE))
+        .border_1()
+        .border_color(rgb(BORDER))
+        .child(
+            div()
+                .whitespace_normal()
+                .text_size(dp(13.))
+                .line_height(dp(19.))
+                .text_color(rgb(TEXT))
+                .child(rendered),
+        )
+}
+
+/// Primary answer text from a structured JSON output value.
+pub(crate) fn value_primary_text(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) if !text.trim().is_empty() => Some(text.clone()),
+        Value::Object(map) => {
+            for key in ["text", "summary"] {
+                if let Some(text) = map
+                    .get(key)
+                    .and_then(Value::as_str)
+                    .filter(|text| !text.trim().is_empty())
+                {
+                    return Some(text.to_string());
+                }
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+/// Extract human-readable answer text from streamed model output. Real pi
+/// streams JSON (`{"text":"..."}`) because the step has an output schema, so
+/// complete or partial JSON must be decoded before it reaches the bubble.
+pub(crate) fn streaming_text(raw: &str) -> Option<String> {
+    let trimmed = raw.trim_start();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Ok(value) = serde_json::from_str::<Value>(trimmed) {
+        return value_primary_text(&value);
+    }
+    if trimmed.starts_with('{') {
+        return ["text", "summary"]
+            .iter()
+            .find_map(|key| find_json_string_field(trimmed, key));
+    }
+    if trimmed.starts_with('[') {
+        return None;
+    }
+    Some(trimmed.to_string())
+}
+
+pub(crate) fn find_json_string_field(source: &str, key: &str) -> Option<String> {
+    let needle = format!("\"{key}\"");
+    let mut offset = 0;
+    while let Some(relative) = source[offset..].find(&needle) {
+        let after_key = offset + relative + needle.len();
+        let rest = source[after_key..].trim_start();
+        if let Some(rest) = rest.strip_prefix(':') {
+            let rest = rest.trim_start();
+            if rest.starts_with('"') {
+                return parse_partial_json_string(rest);
+            }
+        }
+        offset = after_key;
+    }
+    None
+}
+
+pub(crate) fn parse_partial_json_string(source: &str) -> Option<String> {
+    let mut chars = source.strip_prefix('"')?.chars();
+    let mut out = String::new();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '"' => return Some(out),
+            '\\' => {
+                let Some(escape) = chars.next() else {
+                    return Some(out);
+                };
+                match escape {
+                    '"' => out.push('"'),
+                    '\\' => out.push('\\'),
+                    '/' => out.push('/'),
+                    'n' => out.push('\n'),
+                    'r' => out.push('\r'),
+                    't' => out.push('\t'),
+                    'b' => out.push('\u{0008}'),
+                    'f' => out.push('\u{000c}'),
+                    'u' => {
+                        let mut hex = String::new();
+                        for _ in 0..4 {
+                            let Some(next) = chars.next() else {
+                                return Some(out);
+                            };
+                            hex.push(next);
+                        }
+                        if let Ok(code) = u32::from_str_radix(&hex, 16) {
+                            if let Some(decoded) = char::from_u32(code) {
+                                out.push(decoded);
+                            }
+                        }
+                    }
+                    other => {
+                        out.push('\\');
+                        out.push(other);
+                    }
+                }
+            }
+            '\n' | '\r' => return Some(out),
+            other => out.push(other),
+        }
+    }
+    Some(out)
+}
+
+/// Extra fields beyond the normal chat answer (`text` / `summary`). These are
+/// rendered as readable key/value rows instead of a raw JSON dump.
+pub(crate) fn structured_extra(output: &Value) -> Option<Value> {
+    match output {
+        Value::Object(map) => {
+            let rest: serde_json::Map<String, Value> = map
+                .iter()
+                .filter(|(key, _)| !matches!(key.as_str(), "text" | "summary"))
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect();
+            if rest.is_empty() {
+                None
+            } else {
+                Some(Value::Object(rest))
+            }
+        }
+        Value::String(_) | Value::Null => None,
+        other => Some(other.clone()),
+    }
+}
+
+pub(crate) fn structured_key_label(key: &str) -> &str {
+    match key {
+        "inputTokens" => "输入 tokens",
+        "outputTokens" => "输出 tokens",
+        "totalTokens" => "总计 tokens",
+        "cachedTokens" | "cachedInputTokens" => "缓存 tokens",
+        "cost" => "费用",
+        "toolResult" => "工具结果",
+        "details" => "详情",
+        other => other,
+    }
+}
+
+pub(crate) fn value_display_text(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        Value::Null => "无".to_string(),
+        Value::Bool(flag) => yes_no(*flag).to_string(),
+        Value::Number(number) => number.to_string(),
+        Value::Object(map) => map
+            .iter()
+            .map(|(key, value)| {
+                format!(
+                    "{}: {}",
+                    structured_key_label(key),
+                    value_display_text(value)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(" · "),
+        Value::Array(items) => items
+            .iter()
+            .map(value_display_text)
+            .collect::<Vec<_>>()
+            .join("、"),
+    }
+}
+
+pub(crate) fn structured_block(title: &str, value: &Value) -> Div {
+    let mut body = div()
+        .flex()
+        .flex_col()
+        .gap(dp(5.))
+        .w_full()
+        .px_3()
+        .py_2()
+        .rounded(dp(6.))
+        .bg(rgb(0x0d1219))
+        .border_1()
+        .border_color(rgb(BORDER));
+    if let Value::Object(map) = value {
+        for (key, item) in map {
+            body = body.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(dp(1.))
+                    .child(
+                        div()
+                            .text_size(dp(10.))
+                            .text_color(rgb(MUTED))
+                            .child(structured_key_label(key).to_string()),
+                    )
+                    .child(
+                        div()
+                            .whitespace_normal()
+                            .text_size(dp(12.))
+                            .line_height(dp(17.))
+                            .text_color(rgb(0xc8d1de))
+                            .child(value_display_text(item)),
+                    ),
+            );
+        }
+    } else {
+        body = body.child(
+            div()
+                .whitespace_normal()
+                .text_size(dp(12.))
+                .line_height(dp(17.))
+                .text_color(rgb(0xc8d1de))
+                .child(value_display_text(value)),
+        );
+    }
+    div()
+        .flex()
+        .flex_col()
+        .gap(dp(3.))
+        .w_full()
+        .child(
+            div()
+                .text_size(dp(11.))
+                .text_color(rgb(MUTED))
+                .child(title.to_string()),
+        )
+        .child(body)
+}
+
+pub(crate) fn usage_has_content(usage: &Value) -> bool {
+    match usage {
+        Value::Null => false,
+        Value::String(text) => !text.trim().is_empty(),
+        Value::Object(map) => !map.is_empty(),
+        Value::Array(items) => !items.is_empty(),
+        _ => true,
+    }
+}
+
+pub(crate) fn usage_block(usage: &Value) -> Div {
+    structured_block("用量", usage)
+}
+
+pub(crate) fn json_block(title: &str, value: &Value) -> Div {
+    let pretty = serde_json::to_string_pretty(value).unwrap_or_else(|_| value.to_string());
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .w_full()
+        .child(
+            div()
+                .text_size(dp(11.))
+                .text_color(rgb(MUTED))
+                .child(title.to_string()),
+        )
+        .child(
+            div()
+                .w_full()
+                .px_2()
+                .py_2()
+                .rounded(dp(4.))
+                .bg(rgb(0x0d1219))
+                .border_1()
+                .border_color(rgb(BORDER))
+                .child(
+                    div()
+                        .font_family(FONT_MONO)
+                        .text_size(dp(11.))
+                        .line_height(dp(16.))
+                        .whitespace_normal()
+                        .text_color(rgb(0xc8d1de))
+                        .child(pretty),
+                ),
+        )
+}
+
+pub(crate) fn trace_value_preview(value: &Value) -> String {
+    let text = if let Some(text) = value.get("text").and_then(Value::as_str) {
+        text.to_string()
+    } else {
+        serde_json::to_string(value).unwrap_or_else(|_| value.to_string())
+    };
+    short_text(&text, 220)
+}
+
+pub(crate) fn short_text(text: &str, max_chars: usize) -> String {
+    let mut result = String::new();
+    for (index, ch) in text.chars().enumerate() {
+        if index >= max_chars {
+            result.push('…');
+            break;
+        }
+        result.push(ch);
+    }
+    result
+}
+
+pub(crate) fn yes_no(value: bool) -> &'static str {
+    if value {
+        "是"
+    } else {
+        "否"
+    }
+}
