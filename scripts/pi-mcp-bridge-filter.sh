@@ -20,6 +20,10 @@
 set -o pipefail
 umask 077
 
+if [ "$#" -eq 1 ] && [ "$1" = "--version" ]; then
+  exec pi --version
+fi
+
 export MCP_DIRECT_TOOLS="${MCP_DIRECT_TOOLS:-platform}"
 export PI_MCP_CONFIG_MODE="exclusive"
 

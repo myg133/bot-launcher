@@ -81,6 +81,7 @@ impl Launcher {
             vision_auto_install: true,
             vision_models: vec!["yolo11n".into(), "ppocrv4".into()],
             vision_payload: None,
+            engines: Vec::new(),
             show_settings: false,
             show_tasks: false,
             renaming: false,
@@ -246,6 +247,17 @@ impl Launcher {
                         }
                         Err(error) => {
                             self.action_error = Some(format!("保存电脑应用规则失败：{error}"));
+                        }
+                    },
+                    "engines_refresh" => match result {
+                        Ok(value) => {
+                            self.engines = model::parse_engine_capabilities(&value);
+                            self.settings_error = None;
+                            self.settings_notice = Some("引擎状态已刷新".into());
+                        }
+                        Err(error) => {
+                            self.settings_notice = None;
+                            self.settings_error = Some(format!("刷新引擎失败：{error}"));
                         }
                     },
                     "vision_install" => match result {
@@ -423,6 +435,7 @@ impl Launcher {
         let should_scroll = scroll_key != self.scroll_key;
         self.scroll_key = scroll_key;
         self.vision_payload = snapshot.vision.clone();
+        self.engines = snapshot.engines.clone();
         self.snapshot = snapshot;
         if should_scroll {
             self.messages_scroll.scroll_to_bottom();

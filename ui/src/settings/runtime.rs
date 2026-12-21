@@ -2,7 +2,8 @@ use crate::*;
 
 impl Launcher {
     pub(crate) fn render_settings_runtime(&mut self, cx: &mut Context<Self>) -> Div {
-        section("运行")
+        let engines = self.engines.clone();
+        let mut panel = section("运行")
             .child(
                 div()
                     .flex()
@@ -110,5 +111,104 @@ impl Launcher {
                          超时范围 5–86400 秒，超时后自动终止运行。",
                     ),
             )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .w_full()
+                    .child(action_button(
+                        "engine-refresh",
+                        "刷新引擎",
+                        ButtonKind::Ghost,
+                        cx.listener(|this, _, _, cx| this.refresh_engines(cx)),
+                    ))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(MUTED))
+                            .whitespace_normal()
+                            .child("sidecar 本地检测引擎 CLI 可用性与版本"),
+                    ),
+            );
+        if engines.is_empty() {
+            panel = panel.child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .whitespace_normal()
+                    .child("尚未读取到引擎能力，点击「刷新引擎」重试。"),
+            );
+        } else {
+            for engine in engines {
+                let selected = engine.name == self.engine;
+                let status_text = if engine.available {
+                    match engine.version.as_deref() {
+                        Some(version) => format!("可用 · {version}"),
+                        None => "可用".into(),
+                    }
+                } else {
+                    format!(
+                        "不可用 · {}",
+                        engine.unavailable_reason.as_deref().unwrap_or("原因未知")
+                    )
+                };
+                let mut meta_parts = Vec::new();
+                if let Some(parser) = engine.parser.as_deref() {
+                    meta_parts.push(format!("parser={parser}"));
+                }
+                if let Some(source) = engine.model_source.as_deref() {
+                    meta_parts.push(format!("modelSource={source}"));
+                }
+                let mut row = div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .w_full()
+                    .child(
+                        div()
+                            .min_w(px(74.))
+                            .text_xs()
+                            .text_color(rgb(if selected { ACCENT } else { TEXT }))
+                            .child(if selected {
+                                format!("● {}", engine.name)
+                            } else {
+                                engine.name
+                            }),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(if engine.available { SUCCESS } else { DANGER }))
+                            .whitespace_normal()
+                            .child(status_text),
+                    );
+                if !meta_parts.is_empty() {
+                    row = row.child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(MUTED))
+                            .child(meta_parts.join(" · ")),
+                    );
+                }
+                panel = panel.child(row);
+            }
+        }
+        panel
+    }
+
+    pub(crate) fn refresh_engines(&mut self, cx: &mut Context<Self>) {
+        self.settings_notice = Some("正在刷新引擎…".into());
+        self.settings_error = None;
+        let _ = self.cmd_tx.send(Command::Api {
+            tag: "engines_refresh".into(),
+            method: "POST".into(),
+            path: "/api/engines/refresh".into(),
+            body: None,
+        });
+        cx.notify();
     }
 }

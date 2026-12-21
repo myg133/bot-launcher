@@ -306,6 +306,36 @@ pub fn parse_vision_payload(v: &Value) -> VisionPayload {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EngineCapabilityInfo {
+    pub name: String,
+    pub available: bool,
+    pub version: Option<String>,
+    pub unavailable_reason: Option<String>,
+    pub parser: Option<String>,
+    pub model_source: Option<String>,
+}
+
+pub fn parse_engine_capabilities(v: &Value) -> Vec<EngineCapabilityInfo> {
+    v.get("engines")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .map(|item| EngineCapabilityInfo {
+                    name: s(item, "name"),
+                    available: bool_or(item, "available", false),
+                    version: opt_s(item, "version").filter(|value| !value.is_empty()),
+                    unavailable_reason: opt_s(item, "unavailableReason")
+                        .filter(|value| !value.is_empty()),
+                    parser: opt_s(item, "parser").filter(|value| !value.is_empty()),
+                    model_source: opt_s(item, "modelSource").filter(|value| !value.is_empty()),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 pub fn parse_settings(value: &Value) -> Option<Settings> {
     serde_json::from_value::<Settings>(value.clone()).ok()
 }

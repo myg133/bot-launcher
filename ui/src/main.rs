@@ -30,7 +30,7 @@ use gpui::{
 use gpui_platform::application;
 use input::TextInput;
 use model::{
-    Settings, SettingsPayload, ToolInfo, VisionPayload,
+    EngineCapabilityInfo, Settings, SettingsPayload, ToolInfo, VisionPayload,
 };
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -82,6 +82,7 @@ struct Launcher {
     vision_auto_install: bool,
     vision_models: Vec<String>,
     vision_payload: Option<VisionPayload>,
+    engines: Vec<EngineCapabilityInfo>,
     show_settings: bool,
     show_tasks: bool,
     renaming: bool,

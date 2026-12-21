@@ -49,6 +49,8 @@ class StubSidecar:
         self.reject_runs_remaining = 0
         self.reject_runs_status = 503
         self.accept_delay = 0.0
+        self.engine_refresh_count = 0
+        self.required_token: str | None = None
         self.lock = threading.Condition()
         state = self
 
@@ -79,6 +81,26 @@ class StubSidecar:
             def do_GET(self) -> None:  # noqa: N802
                 if self.path == "/healthz":
                     self._send(200, {"ok": True})
+                elif self.path == "/v1/capabilities":
+                    if not state._authorized(self.headers):
+                        self._send(
+                            401,
+                            {"error": {"code": "UNAUTHORIZED", "message": "unauthorized"}},
+                        )
+                        return
+                    self._send(
+                        200,
+                        {
+                            "protocolVersion": 2,
+                            "protocolVersions": [1, 2],
+                            "engines": state.engine_capabilities("1.10.0"),
+                            "limits": {
+                                "concurrencyTotal": 8,
+                                "concurrencyPerEngine": 4,
+                                "timeoutSeconds": 600,
+                            },
+                        },
+                    )
                 else:
                     self._send(404, {"error": {"code": "NOT_FOUND", "message": "not found"}})
 
@@ -127,6 +149,17 @@ class StubSidecar:
                             "status": "accepted",
                         },
                     )
+                elif self.path == "/v1/admin/engines/refresh":
+                    if not state._authorized(self.headers):
+                        self._send(
+                            401,
+                            {"error": {"code": "UNAUTHORIZED", "message": "unauthorized"}},
+                        )
+                        return
+                    with state.lock:
+                        state.engine_refresh_count += 1
+                        version = f"1.10.{state.engine_refresh_count}"
+                    self._send(200, {"items": state.engine_capabilities(version)})
                 elif self.path.startswith("/v1/runs/") and self.path.endswith("/cancel"):
                     self._send(
                         202,
@@ -144,6 +177,30 @@ class StubSidecar:
         self.server = ThreadingHTTPServer(("127.0.0.1", self.port), Handler)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
+
+    def _authorized(self, headers: object) -> bool:
+        if self.required_token is None:
+            return True
+        value = headers.get("Authorization") if hasattr(headers, "get") else None
+        return value == f"Bearer {self.required_token}"
+
+    def engine_capabilities(self, pi_version: str) -> list[dict]:
+        return [
+            {
+                "name": "pi",
+                "available": True,
+                "version": pi_version,
+                "parser": "pi",
+                "supportsResume": True,
+                "modelSource": "engine",
+            },
+            {
+                "name": "missing-cli",
+                "available": False,
+                "unavailableReason": "可执行文件未找到: missing-cli",
+                "parser": "generic",
+            },
+        ]
 
     @property
     def url(self) -> str:
@@ -405,7 +462,11 @@ class PlatformdCase(unittest.TestCase):
         self.stub.close()
         self.tmp.cleanup()
 
-    def write_config(self, sidecar_url: str | None = None) -> None:
+    def write_config(
+        self,
+        sidecar_url: str | None = None,
+        sidecar_token: str | None = None,
+    ) -> None:
         config = {
             "listen": f"127.0.0.1:{self.port}",
             "dataDir": str(self.data_dir),
@@ -414,6 +475,7 @@ class PlatformdCase(unittest.TestCase):
             "sandbox": {"mode": "auto", "network": False},
             "sidecar": {
                 "url": sidecar_url or self.stub.url,
+                "token": sidecar_token,
                 "spawn": False,
                 "workRoot": str(self.work_root),
             },
@@ -9222,6 +9284,39 @@ class PlatformdCase(unittest.TestCase):
         finally:
             server.shutdown()
             server.server_close()
+
+    def test_sidecar_engine_capabilities_and_refresh(self) -> None:
+        self.stub.required_token = "sidecar-secret"
+        self.stop_platformd()
+        self.write_config(sidecar_token="sidecar-secret")
+        self.proc = self.start_platformd()
+
+        status, payload = self.api("GET", "/api/engines")
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["protocolVersions"], [1, 2])
+        self.assertEqual(payload["limits"]["concurrencyTotal"], 8)
+        engines = {engine["name"]: engine for engine in payload["engines"]}
+        self.assertTrue(engines["pi"]["available"])
+        self.assertEqual(engines["pi"]["version"], "1.10.0")
+        self.assertEqual(engines["pi"]["parser"], "pi")
+        self.assertEqual(engines["pi"]["modelSource"], "engine")
+        self.assertFalse(engines["missing-cli"]["available"])
+        self.assertIn("未找到", engines["missing-cli"]["unavailableReason"])
+
+        status, refreshed = self.api("POST", "/api/engines/refresh")
+        self.assertEqual(status, 200, refreshed)
+        refreshed_engines = {engine["name"]: engine for engine in refreshed["engines"]}
+        self.assertEqual(refreshed_engines["pi"]["version"], "1.10.1")
+        self.assertEqual(self.stub.engine_refresh_count, 1)
+        request = next(
+            req
+            for req in self.stub.requests
+            if req["path"] == "/v1/admin/engines/refresh"
+        )
+        self.assertEqual(
+            request["headers"].get("authorization"),
+            "Bearer sidecar-secret",
+        )
 
     def test_screenshot_retention_cleanup(self) -> None:
         self.extra_env["PIBOT_COMPUTER_BACKEND"] = "windows-stub"

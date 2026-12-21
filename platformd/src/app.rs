@@ -105,6 +105,11 @@ pub(super) async fn run() -> Result<(), String> {
         .route("/internal/callbacks", post(handle_callback))
         .route("/api/health", get(health))
         .route("/api/pet/state", get(pet::get_pet_state))
+        .route("/api/engines", get(crate::engines::list_engines_handler))
+        .route(
+            "/api/engines/refresh",
+            post(crate::engines::refresh_engines_handler),
+        )
         .route("/api/settings", get(get_settings).put(put_settings))
         .route("/api/vision/models", get(vision_models::list_models_handler))
         .route(

@@ -20,6 +20,7 @@ pub struct Snapshot {
     pub settings: Option<SettingsPayload>,
     pub pending_approvals: Vec<ApprovalView>,
     pub vision: Option<VisionPayload>,
+    pub engines: Vec<EngineCapabilityInfo>,
 }
 
 pub enum Command {
@@ -72,6 +73,7 @@ struct Worker {
     settings: Option<SettingsPayload>,
     pending_approvals: Vec<ApprovalView>,
     vision: Option<VisionPayload>,
+    engines: Vec<EngineCapabilityInfo>,
     online: bool,
     offline_reason: Option<String>,
     last_snapshot: Option<Snapshot>,
@@ -94,6 +96,7 @@ pub fn spawn(
                 settings: None,
                 pending_approvals: Vec::new(),
                 vision: None,
+                engines: Vec::new(),
                 online: false,
                 offline_reason: Some("正在连接本地守护进程".into()),
                 last_snapshot: None,
@@ -167,6 +170,7 @@ impl Worker {
             settings: self.settings.clone(),
             pending_approvals: self.pending_approvals.clone(),
             vision: self.vision.clone(),
+            engines: self.engines.clone(),
         };
         if self.last_snapshot.as_ref() != Some(&snap) {
             self.last_snapshot = Some(snap.clone());
@@ -219,6 +223,16 @@ impl Worker {
                         return;
                     }
                 }
+            }
+            match http::request(&self.base, "GET", "/api/engines", None) {
+                Ok(value) => self.engines = parse_engine_capabilities(&value),
+                Err(err) if err.is_offline() => {
+                    self.online = false;
+                    self.offline_reason = Some(err.display());
+                    self.detail = None;
+                    return;
+                }
+                Err(_) => {}
             }
         }
         if let Some(id) = self.selected.clone() {
