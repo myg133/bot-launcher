@@ -474,3 +474,39 @@ pub(super) async fn update_todo_handler(
         .ok_or_else(|| AppError::not_found("TODO_NOT_FOUND", "待办不存在"))?;
     Ok(Json(json!({ "todo": todo })))
 }
+
+pub(crate) async fn routine_scheduler(state: AppState) {
+    loop {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        if state.inner.shutdown.load(Ordering::Relaxed) {
+            return;
+        }
+        let due = match capabilities::due_routines(&state.inner.pool).await {
+            Ok(due) => due,
+            Err(error) => {
+                eprintln!("例行任务调度查询失败: {error}");
+                continue;
+            }
+        };
+        for routine in due {
+            let outcome = run_routine_once(&state, &routine).await;
+            let (status, error_text) = match &outcome {
+                Ok(_) => ("dispatched", None),
+                Err(error) => ("failed", Some(error.message.clone())),
+            };
+            if let Err(error) = capabilities::schedule_next_routine(
+                &state.inner.pool,
+                &routine,
+                status,
+                error_text.as_deref(),
+            )
+            .await
+            {
+                eprintln!("例行任务 {} 更新下次运行时间失败: {error}", routine.id);
+            }
+            if let Err(error) = outcome {
+                eprintln!("例行任务 {} 运行失败: {} ({})", routine.id, error.message, error.code);
+            }
+        }
+    }
+}

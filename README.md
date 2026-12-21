@@ -282,7 +282,7 @@ UI 已实测（release 构建，X11/XFCE 会话）：窗口创建与 680×460 �
 ├── platformd/
 │   ├── Cargo.toml
 │   └── src/
-│       ├── {main.rs,app.rs,recovery.rs,sessions_api.rs,capabilities_api.rs,routines_api.rs,channels_api.rs,approvals_api.rs,run_start.rs,run_dispatch.rs,config.rs,tool_calls.rs,callback.rs,run_events.rs,step_lifecycle.rs,settings_api.rs,vision.rs,vision_models.rs,a11y.rs,cron.rs,handoff.rs,mcp.rs,approvals.rs,background.rs,memory_ext.rs,browser.rs,pet.rs,platform.rs,sandbox.rs,workspace.rs}
+│       ├── {main.rs,app.rs,state.rs,errors.rs,helpers.rs,models.rs,auth.rs,constants.rs,recovery.rs,sessions_api.rs,capabilities_api.rs,routines_api.rs,channels_api.rs,approvals_api.rs,run_start.rs,run_dispatch.rs,config.rs,tool_calls.rs,callback.rs,run_events.rs,step_lifecycle.rs,settings_api.rs,vision.rs,vision_models.rs,a11y.rs,cron.rs,handoff.rs,mcp.rs,approvals.rs,background.rs,memory_ext.rs,browser.rs,pet.rs,platform.rs,sandbox.rs,workspace.rs}
 │       ├── tools.rs + tools/{definitions,schema,media,fs_web,computer,office_media,tasks,capabilities_tools,settings}.rs
 │       ├── office.rs + office/{shared,archive,docx,xlsx,pptx,pdf}.rs
 │       ├── capabilities.rs + capabilities/{common,migrations,bots,skills,memories,routines,mcp,channels,prompts}.rs
@@ -294,7 +294,12 @@ UI 已实测（release 构建，X11/XFCE 会话）：窗口创建与 680×460 �
 ├── ui/                                # 独立 GPUI 0.3.0 工作区
 │   ├── Cargo.toml / Cargo.lock
 │   ├── .cargo/config.toml
-│   └── src/{main.rs,app.rs,actions.rs,chat.rs,components.rs,graph.rs,helpers.rs,hub.rs,hub_actions.rs,hub_audit.rs,hub_forms.rs,http.rs,input.rs,messages.rs,model.rs,run_helpers.rs,settings.rs,theme.rs,types.rs,views.rs,window_helpers.rs,worker.rs,bin/pibot-pet.rs}
+│   └── src/
+│       ├── {main.rs,app.rs,actions.rs,chat.rs,components.rs,graph.rs,helpers.rs,hub.rs,hub_actions.rs,hub_audit.rs,hub_forms.rs,http.rs,input.rs,messages.rs,model.rs,run_helpers.rs,settings.rs,theme.rs,types.rs,views.rs,window_helpers.rs,worker.rs}
+│       ├── chat/{shell,tasks,plans,bars,approvals,composer}.rs
+│       ├── hub/{shell,agent,handlers,proposals}.rs
+│       ├── settings/{shell,rules,security,runtime,vision,sandbox,policy,ui,advanced}.rs
+│       └── bin/pibot-pet.rs + bin/pet/{mod,state,motion,paint,view,window}.rs
 ├── e2e/
 │   ├── run-e2e.sh                     # 真实 sidecar 冒烟
 │   ├── test_platformd.py              # stub sidecar 集成测试（58 项）
