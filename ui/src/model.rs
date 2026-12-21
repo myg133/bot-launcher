@@ -314,6 +314,7 @@ pub struct EngineCapabilityInfo {
     pub unavailable_reason: Option<String>,
     pub parser: Option<String>,
     pub model_source: Option<String>,
+    pub source: Option<String>,
 }
 
 pub fn parse_engine_capabilities(v: &Value) -> Vec<EngineCapabilityInfo> {
@@ -330,6 +331,7 @@ pub fn parse_engine_capabilities(v: &Value) -> Vec<EngineCapabilityInfo> {
                         .filter(|value| !value.is_empty()),
                     parser: opt_s(item, "parser").filter(|value| !value.is_empty()),
                     model_source: opt_s(item, "modelSource").filter(|value| !value.is_empty()),
+                    source: opt_s(item, "source").filter(|value| !value.is_empty()),
                 })
                 .collect()
         })

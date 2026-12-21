@@ -3,60 +3,70 @@ use crate::*;
 impl Launcher {
     pub(crate) fn render_settings_runtime(&mut self, cx: &mut Context<Self>) -> Div {
         let engines = self.engines.clone();
-        let mut panel = section("运行")
+        // 引擎选择按 sidecar capabilities 动态渲染（已配置 + 自动发现），不再硬编码 pi/fake
+        let mut engine_row = div()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .w_full()
             .child(
                 div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_2()
-                    .w_full()
-                    .child(
-                        div()
-                            .w(dp(42.))
-                            .text_xs()
-                            .text_color(rgb(MUTED))
-                            .child("引擎"),
-                    )
-                    .child(toggle_chip(
-                        "engine-pi",
-                        "pi · 真实模型",
-                        self.engine == "pi",
-                        cx.listener(|this, _, _, cx| {
-                            this.engine = "pi".into();
+                    .w(dp(42.))
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .child("引擎"),
+            );
+        if engines.is_empty() {
+            engine_row = engine_row.child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .child("尚未读取到引擎能力"),
+            );
+        } else {
+            for engine in &engines {
+                let target = engine.name.clone();
+                let unavailable = !engine.available;
+                let label = if engine.available {
+                    match engine.version.as_deref() {
+                        Some(version) => format!("{} · {}", engine.name, version),
+                        None => engine.name.clone(),
+                    }
+                } else {
+                    format!("{} · 不可用", engine.name)
+                };
+                let active = self.engine == engine.name;
+                engine_row = engine_row.child(toggle_chip(
+                    format!("engine-{}", engine.name),
+                    label,
+                    active,
+                    cx.listener(move |this, _, _, cx| {
+                        if !unavailable {
+                            this.engine = target.clone();
                             this.settings_notice = None;
                             cx.notify();
-                        }),
-                    ))
-                    .child(toggle_chip(
-                        "engine-fake",
-                        "fake · 本地假引擎",
-                        self.engine == "fake",
-                        cx.listener(|this, _, _, cx| {
-                            this.engine = "fake".into();
-                            this.settings_notice = None;
-                            cx.notify();
-                        }),
-                    ))
-                    .when(
-                        !self.engine.trim().is_empty()
-                            && !matches!(self.engine.as_str(), "pi" | "fake"),
-                        |row| {
-                            row.child(
-                                div()
-                                    .px_2()
-                                    .py(dp(4.))
-                                    .rounded(dp(4.))
-                                    .border_1()
-                                    .border_color(rgb(ACCENT))
-                                    .text_xs()
-                                    .text_color(rgb(ACCENT))
-                                    .child(format!("当前: {}", self.engine)),
-                            )
-                        },
-                    ),
-            )
+                        }
+                    }),
+                ));
+            }
+            if !self.engine.trim().is_empty() && !engines.iter().any(|e| e.name == self.engine) {
+                engine_row = engine_row.child(
+                    div()
+                        .px_2()
+                        .py(dp(4.))
+                        .rounded(dp(4.))
+                        .border_1()
+                        .border_color(rgb(ACCENT))
+                        .text_xs()
+                        .text_color(rgb(ACCENT))
+                        .child(format!("当前: {}", self.engine)),
+                );
+            }
+        }
+        let mut panel = section("运行")
+            .child(engine_row)
             .child(
                 div()
                     .flex()
@@ -107,7 +117,8 @@ impl Launcher {
                     .text_color(rgb(MUTED))
                     .whitespace_normal()
                     .child(
-                        "pi 使用本机 pi 配置的模型与凭据；fake 仅用于本地测试。\
+                        "引擎由 sidecar 本地检测：已配置引擎 + 自动发现的本地 CLI（pi/omp/mcode 等），\
+                         不可用引擎显示原因；fake 仅用于本地测试。\
                          超时范围 5–86400 秒，超时后自动终止运行。",
                     ),
             )
@@ -160,6 +171,9 @@ impl Launcher {
                 }
                 if let Some(source) = engine.model_source.as_deref() {
                     meta_parts.push(format!("modelSource={source}"));
+                }
+                if let Some(source) = engine.source.as_deref() {
+                    meta_parts.push(format!("source={source}"));
                 }
                 let mut row = div()
                     .flex()
