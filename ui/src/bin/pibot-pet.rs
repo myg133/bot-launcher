@@ -129,6 +129,16 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(action_message(&ask, false), "正在回复 pi 的消息…");
+        let mut idle = PetInfo::default_bot();
+        idle.state = "idle".into();
+        assert!(bubble_message(&idle, true).is_none());
+        idle.state = "offline".into();
+        assert!(bubble_message(&idle, true).is_none());
+        idle.state = "thinking".into();
+        assert_eq!(
+            bubble_message(&idle, true).as_deref(),
+            Some("正在思考…")
+        );
     }
 
     #[test]

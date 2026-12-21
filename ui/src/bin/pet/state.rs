@@ -14,7 +14,7 @@ pub(crate) const POLL_INTERVAL_MS: u64 = 800;
 pub(crate) const UI_TICK_MS: u64 = 100;
 pub(crate) const ANIMATION_TICK_MS: u64 = 80;
 pub(crate) const PET_WINDOW_W: f32 = 140.0;
-pub(crate) const PET_WINDOW_H: f32 = 132.0;
+pub(crate) const PET_WINDOW_H: f32 = 112.0;
 pub(crate) const PET_MARGIN: f32 = 22.0;
 pub(crate) const PET_GAP: f32 = 10.0;
 pub(crate) const DONE_LINGER_SECS: u64 = 4;
@@ -391,6 +391,15 @@ pub(crate) fn action_message(info: &PetInfo, is_default: bool) -> String {
             }
         }
         VisualState::Offline => "暂时联系不上平台".to_string(),
+    }
+}
+
+pub(crate) fn bubble_message(info: &PetInfo, is_default: bool) -> Option<String> {
+    let visual = VisualState::from_raw(&info.state);
+    if matches!(visual, VisualState::Idle | VisualState::Offline) {
+        None
+    } else {
+        Some(short_label(&action_message(info, is_default), 24))
     }
 }
 

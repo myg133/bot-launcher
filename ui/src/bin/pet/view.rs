@@ -10,8 +10,8 @@ use super::paint::{
     accessory_element, crest_element, eye_element, paint_crest_base, paint_tail,
 };
 use super::state::{
-    action_message, badge_content, color_luminance, mix_color, short_label, state_accent,
-    BotIdentity, PetEvent, PetInfo, VisualState, ANIMATION_TICK_MS, FONT_UI,
+    badge_content, bubble_message, color_luminance, mix_color, state_accent, BotIdentity,
+    PetEvent, PetInfo, VisualState, ANIMATION_TICK_MS, FONT_UI,
 };
 use super::window::toggle_launcher;
 
@@ -117,15 +117,7 @@ impl Render for PetView {
         let (bob, shake, sway, _ring_opacity) = motion_profile(visual, self.frame);
         let limbs = limb_motion(visual, self.frame);
         let status_accent = state_accent(visual);
-        let bubble_text = short_label(&action_message(&self.info, self.is_default), 24);
-        let name = short_label(
-            if self.info.name.trim().is_empty() {
-                &self.info.bot_id
-            } else {
-                &self.info.name
-            },
-            10,
-        );
+        let bubble_text = bubble_message(&self.info, self.is_default);
         let badge = badge_content(visual, self.frame);
         let eyes_closed = matches!(visual, VisualState::Offline)
             || (visual == VisualState::Idle && self.frame % 28 < 2)
@@ -377,43 +369,46 @@ impl Render for PetView {
             .justify_center()
             .child(avatar);
 
-        let bubble = div()
+        let mut bubble = div()
             .w_full()
             .h(px(40.))
             .flex()
             .flex_col()
             .items_center()
-            .justify_end()
-            .child(
-                div()
-                    .max_w(px(132.))
-                    .min_w(px(64.))
-                    .px(px(8.))
-                    .py(px(3.))
-                    .rounded(px(9.))
-                    .bg(rgb(0x111925))
-                    .border_1()
-                    .border_color(rgb(status_accent))
-                    .child(
-                        div()
-                            .max_w(px(116.))
-                            .whitespace_normal()
-                            .line_clamp(2)
-                            .text_center()
-                            .text_size(px(9.5))
-                            .line_height(px(11.))
-                            .text_color(rgb(0xe7edf5))
-                            .child(SharedString::from(bubble_text)),
-                    ),
-            )
-            .child(
-                div()
-                    .mt(px(-2.))
-                    .text_size(px(8.))
-                    .line_height(px(8.))
-                    .text_color(rgb(status_accent))
-                    .child("▼"),
-            );
+            .justify_end();
+        if let Some(bubble_text) = bubble_text {
+            bubble = bubble
+                .child(
+                    div()
+                        .max_w(px(132.))
+                        .min_w(px(64.))
+                        .px(px(8.))
+                        .py(px(3.))
+                        .rounded(px(9.))
+                        .bg(rgb(0x111925))
+                        .border_1()
+                        .border_color(rgb(status_accent))
+                        .child(
+                            div()
+                                .max_w(px(116.))
+                                .whitespace_normal()
+                                .line_clamp(2)
+                                .text_center()
+                                .text_size(px(9.5))
+                                .line_height(px(11.))
+                                .text_color(rgb(0xe7edf5))
+                                .child(SharedString::from(bubble_text)),
+                        ),
+                )
+                .child(
+                    div()
+                        .mt(px(-2.))
+                        .text_size(px(8.))
+                        .line_height(px(8.))
+                        .text_color(rgb(status_accent))
+                        .child("▼"),
+                );
+        }
 
         div()
             .id("pet-surface")
@@ -430,34 +425,5 @@ impl Render for PetView {
             .on_mouse_up(MouseButton::Left, cx.listener(Self::finish_click_or_drag))
             .child(bubble)
             .child(avatar_slot)
-            .child(
-                div()
-                    .px(px(6.))
-                    .py(px(1.))
-                    .rounded(px(6.))
-                    .bg(rgb(0x10161f))
-                    .border_1()
-                    .border_color(rgb(0x2a3645))
-                    .max_w(px(112.))
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(4.))
-                    .child(
-                        div()
-                            .size(px(5.))
-                            .rounded_full()
-                            .bg(rgb(accent)),
-                    )
-                    .child(
-                        div()
-                            .max_w(px(86.))
-                            .truncate()
-                            .text_size(px(9.5))
-                            .line_height(px(12.))
-                            .text_color(rgb(0xdbe4ef))
-                            .child(SharedString::from(name)),
-                    ),
-            )
     }
 }
