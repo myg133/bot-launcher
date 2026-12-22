@@ -18,6 +18,10 @@ fn default_height() -> u32 {
     460
 }
 
+fn default_quick_height() -> u32 {
+    500
+}
+
 fn default_ui_scale() -> f32 {
     1.0
 }
@@ -223,6 +227,8 @@ pub struct UiSettings {
     pub width: u32,
     #[serde(default = "default_height")]
     pub height: u32,
+    #[serde(default = "default_quick_height")]
+    pub quick_height: u32,
     /// Content scale for the GPUI launcher (0.75–1.5, 1.0 = default).
     #[serde(default = "default_ui_scale")]
     pub scale: f32,
@@ -236,6 +242,7 @@ impl Default for UiSettings {
             hotkey: default_hotkey(),
             width: default_width(),
             height: default_height(),
+            quick_height: default_quick_height(),
             scale: default_ui_scale(),
             pet_enabled: default_pet_enabled(),
         }
@@ -322,7 +329,13 @@ impl MutableSettings {
         if self.runtime.lease_seconds > 3600 {
             return Err("runtime.leaseSeconds 不能超过 3600".into());
         }
-        if self.ui.width < 360 || self.ui.width > 2400 || self.ui.height < 240 || self.ui.height > 1600 {
+        if self.ui.width < 360
+            || self.ui.width > 2400
+            || self.ui.height < 240
+            || self.ui.height > 1600
+            || self.ui.quick_height < 240
+            || self.ui.quick_height > 1600
+        {
             return Err("窗口尺寸超出允许范围".into());
         }
         if !(0.75..=1.5).contains(&self.ui.scale) {
@@ -476,6 +489,7 @@ pub(crate) struct UiSettingsPatch {
     pub hotkey: Option<String>,
     pub width: Option<u32>,
     pub height: Option<u32>,
+    pub quick_height: Option<u32>,
     pub scale: Option<f32>,
     pub pet_enabled: Option<bool>,
 }
@@ -485,6 +499,7 @@ impl UiSettingsPatch {
         self.hotkey.is_none()
             && self.width.is_none()
             && self.height.is_none()
+            && self.quick_height.is_none()
             && self.scale.is_none()
             && self.pet_enabled.is_none()
     }
@@ -642,6 +657,9 @@ impl SettingsPatch {
             }
             if let Some(value) = patch.height {
                 current.ui.height = value;
+            }
+            if let Some(value) = patch.quick_height {
+                current.ui.quick_height = value;
             }
             if let Some(value) = patch.scale {
                 current.ui.scale = value;

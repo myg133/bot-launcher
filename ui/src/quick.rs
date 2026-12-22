@@ -106,6 +106,24 @@ impl Launcher {
             .child(self.render_quick_header(cx))
             .child(body)
             .child(self.render_quick_composer(cx))
+            .child(
+                resize_handle("quick-resize-top", ResizeEdge::Top, CursorStyle::ResizeUpDown)
+                    .top(px(0.))
+                    .left(px(10.))
+                    .right(px(10.))
+                    .h(px(5.)),
+            )
+            .child(
+                resize_handle(
+                    "quick-resize-bottom",
+                    ResizeEdge::Bottom,
+                    CursorStyle::ResizeUpDown,
+                )
+                .bottom(px(0.))
+                .left(px(10.))
+                .right(px(10.))
+                .h(px(5.)),
+            )
     }
 
     fn render_quick_header(&mut self, cx: &mut Context<Self>) -> Div {

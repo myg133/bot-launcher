@@ -155,6 +155,10 @@ fn default_ui_scale() -> f32 {
     1.0
 }
 
+fn default_quick_height() -> u32 {
+    500
+}
+
 fn default_pet_enabled() -> bool {
     true
 }
@@ -168,6 +172,8 @@ pub struct UiSettings {
     pub width: u32,
     #[serde(default)]
     pub height: u32,
+    #[serde(default = "default_quick_height")]
+    pub quick_height: u32,
     #[serde(default = "default_ui_scale")]
     pub scale: f32,
     #[serde(default = "default_pet_enabled")]
@@ -180,6 +186,7 @@ impl Default for UiSettings {
             hotkey: String::new(),
             width: 0,
             height: 0,
+            quick_height: default_quick_height(),
             scale: default_ui_scale(),
             pet_enabled: default_pet_enabled(),
         }

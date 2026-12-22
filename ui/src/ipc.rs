@@ -545,6 +545,7 @@ fn place_window_x11(
     quick: bool,
     scale: f32,
     full_size: (f32, f32),
+    quick_size: (f32, f32),
     full_origin: Option<(i32, i32)>,
 ) {
     let Some(display) = xdotool_output(&["getdisplaygeometry"]) else {
@@ -563,12 +564,12 @@ fn place_window_x11(
         .map(|output| parse_xdotool_shell(&output))
         .unwrap_or_default();
     let expected_w = if quick {
-        (QUICK_WINDOW_W * scale).round() as i32
+        (quick_size.0 * scale).round() as i32
     } else {
         (full_size.0 * scale).round() as i32
     };
     let expected_h = if quick {
-        (QUICK_WINDOW_H * scale).round() as i32
+        (quick_size.1 * scale).round() as i32
     } else {
         (full_size.1 * scale).round() as i32
     };
@@ -631,6 +632,7 @@ pub(crate) fn schedule_window_geometry(
     mode: WindowMode,
     scale: f32,
     full_size: (f32, f32),
+    quick_size: (f32, f32),
     full_origin: Option<(i32, i32)>,
 ) {
     #[cfg(target_os = "linux")]
@@ -642,7 +644,7 @@ pub(crate) fn schedule_window_geometry(
                 for _ in 0..20 {
                     std::thread::sleep(std::time::Duration::from_millis(40));
                     if let Some(id) = launcher_window_id_visible() {
-                        place_window_x11(id, quick, scale, full_size, full_origin);
+                        place_window_x11(id, quick, scale, full_size, quick_size, full_origin);
                         break;
                     }
                 }
@@ -650,7 +652,7 @@ pub(crate) fn schedule_window_geometry(
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = (mode, scale, full_size, full_origin);
+        let _ = (mode, scale, full_size, quick_size, full_origin);
     }
 }
 

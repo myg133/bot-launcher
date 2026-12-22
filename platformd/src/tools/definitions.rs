@@ -491,6 +491,7 @@ pub fn build_tools() -> Vec<ToolDef> {
                             "hotkey": {"type": "string", "description": "保留字段；agent 修改会被拒绝，实际热键需人工修改 i3 配置"},
                             "width": {"type": "integer", "description": "窗口宽度 360–2400"},
                             "height": {"type": "integer", "description": "窗口高度 240–1600"},
+                            "quickHeight": {"type": "integer", "description": "临时窗口高度 240–1600"},
                             "scale": {"type": "number", "description": "界面缩放 0.75–1.5"}
                         },
                         "additionalProperties": false

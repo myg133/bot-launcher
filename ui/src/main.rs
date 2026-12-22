@@ -70,6 +70,7 @@ struct Launcher {
     hotkey_input: Entity<TextInput>,
     width_input: Entity<TextInput>,
     height_input: Entity<TextInput>,
+    quick_height_input: Entity<TextInput>,
     engine: String,
     sandbox_mode: String,
     ui_scale: f32,
@@ -96,6 +97,7 @@ struct Launcher {
     quick_mode: bool,
     hidden: bool,
     full_window_size: (f32, f32),
+    quick_window_height: f32,
     full_origin: Option<(i32, i32)>,
     pending_window_placement: Option<WindowMode>,
     pending_minimize: bool,
@@ -1236,9 +1238,13 @@ mod tests {
     fn pet_setting_defaults_enabled_and_parses_disabled() {
         let defaults = model::parse_settings(&json!({})).expect("default settings");
         assert!(defaults.ui.pet_enabled);
+        assert_eq!(defaults.ui.quick_height, 500);
         let disabled = model::parse_settings(&json!({"ui": {"petEnabled": false}}))
             .expect("disabled pet settings");
         assert!(!disabled.ui.pet_enabled);
+        let custom = model::parse_settings(&json!({"ui": {"quickHeight": 680}}))
+            .expect("custom quick height");
+        assert_eq!(custom.ui.quick_height, 680);
     }
 
     #[test]

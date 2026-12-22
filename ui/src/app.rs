@@ -51,6 +51,7 @@ impl Launcher {
         let hotkey_input = cx.new(|cx| TextInput::new("$mod+Shift+p", "", window, cx));
         let width_input = cx.new(|cx| TextInput::new("680", "", window, cx));
         let height_input = cx.new(|cx| TextInput::new("460", "", window, cx));
+        let quick_height_input = cx.new(|cx| TextInput::new("500", "", window, cx));
         let hub_title_input = cx.new(|cx| TextInput::new("Bot 名称", "", window, cx));
         let hub_desc_input = cx.new(|cx| TextInput::new("描述（可选）", "", window, cx));
         let hub_content_input =
@@ -110,6 +111,7 @@ impl Launcher {
             hotkey_input,
             width_input,
             height_input,
+            quick_height_input,
             engine: String::new(),
             sandbox_mode: "auto".into(),
             ui_scale: 1.0,
@@ -136,6 +138,7 @@ impl Launcher {
             quick_mode: initial.mode == WindowMode::Quick,
             hidden: resident,
             full_window_size: (DEFAULT_FULL_WINDOW_W, DEFAULT_FULL_WINDOW_H),
+            quick_window_height: QUICK_WINDOW_H,
             full_origin: None,
             pending_window_placement: if initial.mode == WindowMode::Quick {
                 Some(WindowMode::Quick)
@@ -666,6 +669,11 @@ impl Launcher {
         TextInput::set_value(&self.hotkey_input, settings.ui.hotkey, cx);
         TextInput::set_value(&self.width_input, settings.ui.width.to_string(), cx);
         TextInput::set_value(&self.height_input, settings.ui.height.to_string(), cx);
+        TextInput::set_value(
+            &self.quick_height_input,
+            settings.ui.quick_height.to_string(),
+            cx,
+        );
         self.sandbox_mode = settings.sandbox.mode;
         self.sandbox_network = settings.sandbox.network;
         self.ui_scale = settings.ui.scale;
@@ -699,6 +707,16 @@ impl Launcher {
             self.full_window_size = full_size;
             if !self.quick_mode {
                 self.pending_resize = Some(full_size);
+            }
+        }
+        if settings.ui.quick_height >= 240 && settings.ui.quick_height <= 1600 {
+            let quick_height = settings.ui.quick_height as f32;
+            if (self.quick_window_height - quick_height).abs() > f32::EPSILON {
+                self.quick_window_height = quick_height;
+                if self.quick_mode {
+                    self.pending_resize = Some((QUICK_WINDOW_W, self.quick_window_height));
+                    self.pending_window_placement = Some(WindowMode::Quick);
+                }
             }
         }
         self.settings_loaded = true;
@@ -757,6 +775,7 @@ impl Launcher {
                 mode,
                 window.scale_factor(),
                 self.full_window_size,
+                (QUICK_WINDOW_W, self.quick_window_height),
                 self.full_origin,
             );
         }
@@ -868,7 +887,8 @@ impl Launcher {
     }
 
     pub(crate) fn switch_to_quick(&mut self, cx: &mut Context<Self>) {
-        if !self.quick_mode {
+        let was_quick = self.quick_mode;
+        if !was_quick {
             self.full_origin = ipc::window_origin();
         }
         self.quick_mode = true;
@@ -881,7 +901,9 @@ impl Launcher {
         self.renaming = false;
         self.rename_id = None;
         self.session_menu = None;
-        self.pending_resize = Some((QUICK_WINDOW_W, QUICK_WINDOW_H));
+        if !was_quick {
+            self.pending_resize = Some((QUICK_WINDOW_W, self.quick_window_height));
+        }
         self.pending_window_placement = Some(WindowMode::Quick);
         self.pending_focus_input = true;
         self.configure_message_input(true, cx);

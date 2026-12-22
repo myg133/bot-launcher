@@ -42,6 +42,7 @@
       "hotkey": "$mod+Shift+p",
       "width": 680,
       "height": 460,
+      "quickHeight": 500,
       "scale": 1.0
     },
     "sandbox": {

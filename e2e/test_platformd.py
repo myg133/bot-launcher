@@ -888,11 +888,13 @@ class PlatformdCase(unittest.TestCase):
         updated = json.loads(json.dumps(initial))
         updated["runtime"]["budgetSeconds"] = 120
         updated["ui"]["width"] = 700
+        updated["ui"]["quickHeight"] = 640
         updated["ui"]["scale"] = 1.25
         status, payload = self.api("PUT", "/api/settings", updated)
         self.assertEqual(status, 200, payload)
         self.assertEqual(payload["settings"]["runtime"]["budgetSeconds"], 120)
         self.assertEqual(self.settings_payload()["ui"]["width"], 700)
+        self.assertEqual(self.settings_payload()["ui"]["quickHeight"], 640)
         self.assertEqual(self.settings_payload()["ui"]["scale"], 1.25)
 
         for mutate in [
@@ -902,6 +904,8 @@ class PlatformdCase(unittest.TestCase):
             lambda s: s["policy"].__setitem__("allowedTools", ["no_such_tool"]),
             lambda s: s["policy"].__setitem__("autoApproveTools", ["write_note"]),
             lambda s: s["ui"].__setitem__("width", 100),
+            lambda s: s["ui"].__setitem__("quickHeight", 100),
+            lambda s: s["ui"].__setitem__("quickHeight", 2000),
             lambda s: s["ui"].__setitem__("scale", 2.0),
         ]:
             candidate = json.loads(json.dumps(updated))
@@ -7962,7 +7966,7 @@ class PlatformdCase(unittest.TestCase):
             "reason": "调整超时和窗口宽度",
             "patch": {
                 "runtime": {"budgetSeconds": 240},
-                "ui": {"width": 800},
+                "ui": {"width": 800, "quickHeight": 620},
             },
         }
         payload = self.tool_call(run, "settings_update", normal_args, "cb-settings-normal-1")
@@ -7972,9 +7976,11 @@ class PlatformdCase(unittest.TestCase):
         self.assertTrue(payload["result"]["ok"], payload)
         self.assertIn("runtime.budgetSeconds", payload["result"]["changed"])
         self.assertIn("ui.width", payload["result"]["changed"])
+        self.assertIn("ui.quickHeight", payload["result"]["changed"])
         current = self.settings_payload()
         self.assertEqual(current["runtime"]["budgetSeconds"], 240)
         self.assertEqual(current["ui"]["width"], 800)
+        self.assertEqual(current["ui"]["quickHeight"], 620)
 
         # 敏感字段即使有持久 grant 和 autoApprove 也必须每次重新审批。
         self.set_policy(

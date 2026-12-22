@@ -133,6 +133,8 @@ impl Launcher {
         }
         let width = Self::parse_u32_in_range("窗口宽度", &self.width_input, 360, 2_400, cx)?;
         let height = Self::parse_u32_in_range("窗口高度", &self.height_input, 240, 1_600, cx)?;
+        let quick_height =
+            Self::parse_u32_in_range("临时窗口高度", &self.quick_height_input, 240, 1_600, cx)?;
         let hotkey = TextInput::value(&self.hotkey_input, cx).trim().to_string();
         if hotkey.is_empty() {
             return Err("热键不能为空（仅在高级设置中修改，需与 i3 配置一致）".into());
@@ -172,6 +174,7 @@ impl Launcher {
                 hotkey,
                 width,
                 height,
+                quick_height,
                 scale,
                 pet_enabled: self.pet_enabled,
             },

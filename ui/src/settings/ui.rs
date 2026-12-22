@@ -155,11 +155,55 @@ impl Launcher {
             )
             .child(
                 div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_end()
+                    .gap_2()
+                    .w_full()
+                    .child(field(
+                        "临时窗口高度（240–1600）",
+                        self.quick_height_input.clone(),
+                        dp(188.),
+                    ))
+                    .child(action_button(
+                        "quick-size-compact",
+                        "紧凑 360",
+                        ButtonKind::Ghost,
+                        cx.listener(|this, _, _, cx| {
+                            TextInput::set_value(&this.quick_height_input, "360", cx);
+                            this.settings_notice = None;
+                            cx.notify();
+                        }),
+                    ))
+                    .child(action_button(
+                        "quick-size-standard",
+                        "标准 500",
+                        ButtonKind::Ghost,
+                        cx.listener(|this, _, _, cx| {
+                            TextInput::set_value(&this.quick_height_input, "500", cx);
+                            this.settings_notice = None;
+                            cx.notify();
+                        }),
+                    ))
+                    .child(action_button(
+                        "quick-size-tall",
+                        "宽松 680",
+                        ButtonKind::Ghost,
+                        cx.listener(|this, _, _, cx| {
+                            TextInput::set_value(&this.quick_height_input, "680", cx);
+                            this.settings_notice = None;
+                            cx.notify();
+                        }),
+                    )),
+            )
+            .child(
+                div()
                     .text_xs()
                     .text_color(rgb(MUTED))
                     .whitespace_normal()
                     .child(
-                        "缩放调整文字、控件与间距；窗口宽高保存后立即应用，也可在 i3 中手动调整尺寸。",
+                        "缩放调整文字、控件与间距；主窗口宽高与临时窗口高度保存后立即应用（临时窗口宽度固定 420），也可拖动窗口边缘调整尺寸。",
                     ),
             )
     }
