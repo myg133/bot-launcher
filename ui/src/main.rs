@@ -404,28 +404,45 @@ fn launch_args_for_control(
 }
 
 #[cfg(target_os = "linux")]
-fn apply_linux_xim_env(command: &mut std::process::Command) {
+fn linux_xim_server() -> Option<String> {
+    let output = std::process::Command::new("xprop")
+        .args(["-root", "XIM_SERVERS"])
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    let start = text.find("@server=")?;
+    let value = text[start + "@server=".len()..]
+        .chars()
+        .take_while(|ch| !matches!(ch, '"' | ',' | ' ' | '\t' | '\r' | '\n'))
+        .collect::<String>();
+    (!value.is_empty()).then_some(value)
+}
+
+#[cfg(target_os = "linux")]
+fn ensure_linux_xim_env() {
     if std::env::var_os("XMODIFIERS")
         .map(|value| !value.is_empty())
         .unwrap_or(false)
     {
         return;
     }
-    let Ok(output) = std::process::Command::new("xprop")
-        .args(["-root", "XIM_SERVERS"])
-        .output()
-    else {
+    if let Some(value) = linux_xim_server() {
+        std::env::set_var("XMODIFIERS", format!("@im={value}"));
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn apply_linux_xim_env(command: &mut std::process::Command) {
+    if command
+        .get_envs()
+        .any(|(key, value)| key == "XMODIFIERS" && value.is_some())
+        || std::env::var_os("XMODIFIERS")
+            .map(|value| !value.is_empty())
+            .unwrap_or(false)
+    {
         return;
-    };
-    let text = String::from_utf8_lossy(&output.stdout);
-    let Some(start) = text.find("@server=") else {
-        return;
-    };
-    let value = text[start + "@server=".len()..]
-        .chars()
-        .take_while(|ch| !matches!(ch, '"' | ',' | ' ' | '\t' | '\r' | '\n'))
-        .collect::<String>();
-    if !value.is_empty() {
+    }
+    if let Some(value) = linux_xim_server() {
         command.env("XMODIFIERS", format!("@im={value}"));
     }
 }
@@ -543,6 +560,8 @@ fn main() {
         };
         std::process::exit(status);
     }
+    #[cfg(target_os = "linux")]
+    ensure_linux_xim_env();
     let options = parse_launch_options();
     match ipc::claim_control_listener() {
         Ok(Some(listener)) => run_example(options, listener),
