@@ -89,6 +89,25 @@ pub fn bind_input_keys() -> Vec<KeyBinding> {
     ));
     keys.push(KeyBinding::new("up", Up, Some("MultilineInput")));
     keys.push(KeyBinding::new("down", Down, Some("MultilineInput")));
+    keys.extend(binding_set("QuickInput"));
+    keys.push(KeyBinding::new("enter", InputSubmit, Some("QuickInput")));
+    keys.push(KeyBinding::new(
+        "shift-enter",
+        Newline,
+        Some("QuickInput"),
+    ));
+    keys.push(KeyBinding::new(
+        "ctrl-enter",
+        InputSubmit,
+        Some("QuickInput"),
+    ));
+    keys.push(KeyBinding::new(
+        "cmd-enter",
+        InputSubmit,
+        Some("QuickInput"),
+    ));
+    keys.push(KeyBinding::new("up", Up, Some("QuickInput")));
+    keys.push(KeyBinding::new("down", Down, Some("QuickInput")));
     keys
 }
 
@@ -141,6 +160,7 @@ pub struct TextInput {
     scroll_line: usize,
     is_selecting: bool,
     multiline: bool,
+    enter_submits: bool,
     max_lines: usize,
 }
 
@@ -167,6 +187,7 @@ impl TextInput {
             scroll_line: 0,
             is_selecting: false,
             multiline: false,
+            enter_submits: false,
             max_lines: 1,
         }
     }
@@ -229,6 +250,24 @@ impl TextInput {
             this.last_line_height = None;
             cx.notify();
         });
+    }
+
+    pub fn set_enter_submits(&mut self, enabled: bool, cx: &mut gpui::Context<Self>) {
+        if self.enter_submits != enabled {
+            self.enter_submits = enabled;
+            cx.notify();
+        }
+    }
+
+    pub fn set_max_lines(&mut self, max_lines: usize, cx: &mut gpui::Context<Self>) {
+        let max_lines = max_lines.max(1);
+        if self.max_lines != max_lines {
+            self.max_lines = max_lines;
+            self.last_lines.clear();
+            self.last_bounds = None;
+            self.last_line_height = None;
+            cx.notify();
+        }
     }
 
     pub fn focus(this: &Entity<Self>, window: &mut Window, cx: &mut gpui::App) {
@@ -1014,7 +1053,11 @@ fn visible_line_count(bounds: Bounds<Pixels>, line_height: Pixels, max_lines: us
 impl Render for TextInput {
     fn render(&mut self, _window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let key_context = if self.multiline {
-            "MultilineInput"
+            if self.enter_submits {
+                "QuickInput"
+            } else {
+                "MultilineInput"
+            }
         } else {
             "TextInput"
         };

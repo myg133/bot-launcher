@@ -1,19 +1,36 @@
 use super::*;
 
 impl Launcher {
-    pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(
+        window: &mut Window,
+        initial: LaunchOptions,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let (cmd_tx, cmd_rx) = mpsc::channel();
         let (evt_tx, evt_rx) = mpsc::channel();
-        worker::spawn(worker::DEFAULT_URL.to_string(), cmd_rx, evt_tx);
+        let base_url =
+            std::env::var("PIBOT_URL").unwrap_or_else(|_| worker::DEFAULT_URL.to_string());
+        worker::spawn(base_url, cmd_rx, evt_tx.clone());
+        ipc::spawn_listener(evt_tx);
 
+        let initial_message_placeholder = if initial.mode == WindowMode::Quick {
+            "输入消息，Enter 发送 · Shift+Enter 换行"
+        } else {
+            "输入消息…（Ctrl+Enter 发送，Enter 换行）"
+        };
         let msg_input = cx.new(|cx| {
-            TextInput::new_multiline(
-                "输入消息…（Ctrl+Enter 发送，Enter 换行）",
-                "",
-                4,
-                window,
+            TextInput::new_multiline(initial_message_placeholder, "", 4, window, cx)
+        });
+        msg_input.update(cx, |input, cx| {
+            input.set_enter_submits(initial.mode == WindowMode::Quick, cx);
+            input.set_max_lines(
+                if initial.mode == WindowMode::Quick {
+                    3
+                } else {
+                    4
+                },
                 cx,
-            )
+            );
         });
         let question_input = cx.new(|cx| {
             TextInput::new("输入回答或人工接管补充说明（可选）", "", window, cx)
@@ -46,6 +63,25 @@ impl Launcher {
         let provider_price_out_input =
             cx.new(|cx| TextInput::new("输出价格（微单位/1K tokens）", "", window, cx));
         let focus_handle = cx.focus_handle();
+        let activation_subscription = cx.observe_window_activation(window, |this, window, cx| {
+            if !this.quick_mode || this.hidden {
+                return;
+            }
+            let settled = this.quick_shown_at.elapsed() >= Duration::from_millis(250);
+            if window.is_window_active() {
+                this.quick_window_active = true;
+                this.quick_activation_epoch = this.quick_activation_epoch.wrapping_add(1);
+                if settled {
+                    this.quick_activation_armed = true;
+                }
+            } else {
+                this.quick_window_active = false;
+                if this.quick_activation_armed && settled {
+                    this.quick_activation_armed = false;
+                    this.schedule_quick_blur_hide(cx);
+                }
+            }
+        });
 
         let mut launcher = Self {
             cmd_tx,
@@ -82,11 +118,24 @@ impl Launcher {
             vision_models: vec!["yolo11n".into(), "ppocrv4".into()],
             vision_payload: None,
             engines: Vec::new(),
-            show_settings: false,
+            quick_mode: initial.mode == WindowMode::Quick,
+            hidden: false,
+            full_window_size: (DEFAULT_FULL_WINDOW_W, DEFAULT_FULL_WINDOW_H),
+            full_origin: None,
+            pending_window_placement: if initial.mode == WindowMode::Quick {
+                Some(WindowMode::Quick)
+            } else {
+                None
+            },
+            pending_minimize: false,
+            pending_activate: false,
+            quick_scroll: gpui::ScrollHandle::new(),
+            _activation_subscription: activation_subscription,
+            show_settings: initial.show_settings,
             show_tasks: false,
             renaming: false,
             rename_id: None,
-            delete_confirm_id: None,
+            session_menu: None,
             settings_error: None,
             settings_notice: None,
             action_error: None,
@@ -96,7 +145,11 @@ impl Launcher {
             scroll_key: String::new(),
             pending_resize: None,
             pending_scale: None,
-            pending_focus_input: false,
+            pending_focus_input: initial.mode == WindowMode::Quick && !initial.show_settings,
+            quick_activation_armed: false,
+            quick_window_active: false,
+            quick_activation_epoch: 0,
+            quick_shown_at: std::time::Instant::now(),
             show_hub: false,
             show_hub_form: false,
             hub_tab: HubTab::Bots,
@@ -122,6 +175,7 @@ impl Launcher {
             group_coordinator: None,
             group_members: Vec::new(),
             hub_bot_model: String::new(),
+            hub_bot_engine: String::new(),
             hub_memory_category: "work".into(),
             hub_memory_scope: "bot".into(),
             hub_knowledge_scope: "bot".into(),
@@ -130,8 +184,60 @@ impl Launcher {
             hub_channel_session: String::new(),
             _focus_handle: focus_handle,
         };
+        launcher.reload_settings_on_next_snapshot = initial.show_settings;
+        if let Some(session_id) = initial.session_id.clone() {
+            let _ = launcher.cmd_tx.send(Command::Select(session_id));
+        }
+        if initial.new_session {
+            let _ = launcher.cmd_tx.send(Command::NewSession);
+        }
+        if initial.show_settings {
+            let _ = launcher.cmd_tx.send(Command::RefreshSettings);
+        }
+        if launcher.quick_mode {
+            launcher.begin_quick_activation_grace(cx);
+        }
         launcher.start_event_loop(cx, evt_rx);
         launcher
+    }
+
+    fn begin_quick_activation_grace(&mut self, cx: &mut Context<Self>) {
+        self.quick_shown_at = std::time::Instant::now();
+        self.quick_activation_armed = false;
+        self.quick_window_active = false;
+        self.quick_activation_epoch = self.quick_activation_epoch.wrapping_add(1);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(320))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.quick_mode && !this.hidden {
+                    this.quick_activation_armed = true;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn schedule_quick_blur_hide(&mut self, cx: &mut Context<Self>) {
+        self.quick_activation_epoch = self.quick_activation_epoch.wrapping_add(1);
+        let epoch = self.quick_activation_epoch;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(220))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.quick_mode
+                    && !this.hidden
+                    && !this.quick_window_active
+                    && this.quick_activation_epoch == epoch
+                {
+                    this.hide_from_control(cx);
+                }
+            });
+        })
+        .detach();
     }
 
     pub(crate) fn start_event_loop(
@@ -180,12 +286,12 @@ impl Launcher {
                     self.action_error = Some(error);
                 }
                 Event::SessionDeleted(Ok(_)) => {
-                    self.delete_confirm_id = None;
+                    self.session_menu = None;
                     self.action_error = None;
                     self.pending_focus_input = true;
                 }
                 Event::SessionDeleted(Err(error)) => {
-                    self.delete_confirm_id = None;
+                    self.session_menu = None;
                     self.action_error = Some(error);
                 }
                 Event::Saved(Ok(payload)) => {
@@ -194,7 +300,7 @@ impl Launcher {
                     self.snapshot.settings = Some(payload.clone());
                     self.apply_settings_payload(&payload, cx);
                     if self.show_hub && self.hub_tab == HubTab::Agent {
-                        self.hub_notice = Some("默认 Provider 已更新".into());
+                        self.hub_notice = Some("Agent 配置已更新".into());
                         self.hub_error = None;
                         self.load_hub_tab(cx);
                     }
@@ -215,6 +321,7 @@ impl Launcher {
                     }
                     self.action_error = Some(error);
                 }
+                Event::Control(request) => self.on_control(request, cx),
                 Event::ApiResult { tag, result } => match tag.as_str() {
                     "hub" => match result {
                         Ok(value) => {
@@ -249,15 +356,28 @@ impl Launcher {
                             self.action_error = Some(format!("保存电脑应用规则失败：{error}"));
                         }
                     },
+                    "hub_engine_capabilities" => {
+                        if let Ok(value) = result {
+                            self.engines = model::parse_engine_capabilities(&value);
+                        }
+                    }
                     "engines_refresh" => match result {
                         Ok(value) => {
                             self.engines = model::parse_engine_capabilities(&value);
                             self.settings_error = None;
                             self.settings_notice = Some("引擎状态已刷新".into());
+                            if self.show_hub && self.hub_tab == HubTab::Agent {
+                                self.hub_error = None;
+                                self.hub_notice = Some("引擎状态已刷新".into());
+                            }
                         }
                         Err(error) => {
                             self.settings_notice = None;
                             self.settings_error = Some(format!("刷新引擎失败：{error}"));
+                            if self.show_hub && self.hub_tab == HubTab::Agent {
+                                self.hub_notice = None;
+                                self.hub_error = Some(format!("刷新引擎失败：{error}"));
+                            }
                         }
                     },
                     "vision_install" => match result {
@@ -409,7 +529,7 @@ impl Launcher {
         if self.snapshot.selected_id != snapshot.selected_id {
             self.renaming = false;
             self.rename_id = None;
-            self.delete_confirm_id = None;
+            self.session_menu = None;
         }
         let scroll_key = snapshot
             .detail
@@ -439,6 +559,7 @@ impl Launcher {
         self.snapshot = snapshot;
         if should_scroll {
             self.messages_scroll.scroll_to_bottom();
+            self.quick_scroll.scroll_to_bottom();
         }
     }
 
@@ -507,28 +628,238 @@ impl Launcher {
         self.vision_enabled = settings.vision.enabled;
         self.vision_auto_install = settings.vision.auto_install;
         self.vision_models = settings.vision.models;
-        if settings.ui.width >= 360
-            && settings.ui.width <= 2400
-            && settings.ui.height >= 240
-            && settings.ui.height <= 1600
-        {
-            self.pending_resize = Some((settings.ui.width as f32, settings.ui.height as f32));
+        let valid_width = settings.ui.width >= 360 && settings.ui.width <= 2400;
+        let valid_height = settings.ui.height >= 240 && settings.ui.height <= 1600;
+        if valid_width && valid_height {
+            let full_size = (settings.ui.width as f32, settings.ui.height as f32);
+            self.full_window_size = full_size;
+            if !self.quick_mode {
+                self.pending_resize = Some(full_size);
+            }
         }
         self.settings_loaded = true;
     }
 
-    pub(crate) fn hide_window(&mut self, window: &mut Window, _cx: &mut Context<Self>) {
-        #[cfg(target_os = "linux")]
-        let moved_to_scratchpad = std::process::Command::new("i3-msg")
-            .args(["-q", "[class=\"pibot-launcher\"] move scratchpad"])
-            .status()
-            .map(|status| status.success())
-            .unwrap_or(false);
-        #[cfg(not(target_os = "linux"))]
-        let moved_to_scratchpad = false;
-        if !moved_to_scratchpad {
+    pub(crate) fn apply_pending_window_state(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(scale) = self.pending_scale.take() {
+            window.set_rem_size(px(16.0 * scale));
+        }
+        if let Some((width, height)) = self.pending_resize.take() {
+            window.resize(size(px(width), px(height)));
+        }
+        if let Some(mode) = self.pending_window_placement.take() {
+            ipc::schedule_window_geometry(
+                mode,
+                window.scale_factor(),
+                self.full_window_size,
+                self.full_origin,
+            );
+        }
+        if self.pending_minimize {
+            self.pending_minimize = false;
             window.minimize_window();
         }
+        if self.pending_activate {
+            self.pending_activate = false;
+            window.activate_window();
+        }
+        if self.pending_focus_input {
+            self.pending_focus_input = false;
+            let input = self.msg_input.clone();
+            window.defer(cx, move |window, cx| {
+                TextInput::focus(&input, window, cx);
+            });
+        }
+    }
+
+    pub(crate) fn hide_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.hidden {
+            self.quick_activation_armed = false;
+            return;
+        }
+        if !self.hide_externally() {
+            window.minimize_window();
+        }
+        self.hidden = true;
+        self.quick_activation_armed = false;
+        self.quick_window_active = false;
+        self.quick_activation_epoch = self.quick_activation_epoch.wrapping_add(1);
+        self.session_menu = None;
+        cx.notify();
+    }
+
+    fn hide_externally(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        {
+            std::process::Command::new("i3-msg")
+                .args(["-q", "[class=\"pibot-launcher\"] move scratchpad"])
+                .status()
+                .map(|status| status.success())
+                .unwrap_or(false)
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            false
+        }
+    }
+
+    fn show_externally(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        {
+            ipc::reveal_launcher_x11()
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            false
+        }
+    }
+
+    fn reveal_if_hidden(&mut self) {
+        if self.hidden {
+            if !self.show_externally() {
+                self.pending_activate = true;
+            }
+            self.hidden = false;
+        }
+        self.pending_activate = true;
+    }
+
+    fn hide_from_control(&mut self, cx: &mut Context<Self>) {
+        if self.hidden {
+            return;
+        }
+        if !self.hide_externally() {
+            self.pending_minimize = true;
+        }
+        self.hidden = true;
+        self.quick_activation_armed = false;
+        self.quick_window_active = false;
+        self.quick_activation_epoch = self.quick_activation_epoch.wrapping_add(1);
+        self.session_menu = None;
+        cx.notify();
+    }
+
+    fn configure_message_input(&mut self, quick: bool, cx: &mut Context<Self>) {
+        self.msg_input.update(cx, |input, cx| {
+            input.set_enter_submits(quick, cx);
+            input.set_max_lines(if quick { 3 } else { 4 }, cx);
+        });
+        TextInput::set_placeholder(
+            &self.msg_input,
+            if quick {
+                "输入消息，Enter 发送 · Shift+Enter 换行"
+            } else {
+                "输入消息…（Ctrl+Enter 发送，Enter 换行）"
+            },
+            cx,
+        );
+    }
+
+    pub(crate) fn switch_to_quick(&mut self, cx: &mut Context<Self>) {
+        if !self.quick_mode {
+            self.full_origin = ipc::window_origin();
+        }
+        self.quick_mode = true;
+        self.quick_activation_armed = false;
+        self.show_settings = false;
+        self.show_hub = false;
+        self.show_hub_form = false;
+        self.show_tasks = false;
+        self.renaming = false;
+        self.rename_id = None;
+        self.session_menu = None;
+        self.pending_resize = Some((QUICK_WINDOW_W, QUICK_WINDOW_H));
+        self.pending_window_placement = Some(WindowMode::Quick);
+        self.pending_focus_input = true;
+        self.configure_message_input(true, cx);
+        self.begin_quick_activation_grace(cx);
+        self.quick_scroll.scroll_to_bottom();
+    }
+
+    pub(crate) fn switch_to_full(&mut self, cx: &mut Context<Self>) {
+        let was_quick = self.quick_mode;
+        self.quick_mode = false;
+        self.quick_activation_armed = false;
+        self.quick_window_active = false;
+        self.quick_activation_epoch = self.quick_activation_epoch.wrapping_add(1);
+        self.show_hub = false;
+        self.show_hub_form = false;
+        self.show_tasks = false;
+        self.show_settings = false;
+        self.renaming = false;
+        self.rename_id = None;
+        self.session_menu = None;
+        if was_quick {
+            self.pending_resize = Some(self.full_window_size);
+            self.pending_window_placement = Some(WindowMode::Full);
+        }
+        self.pending_focus_input = true;
+        self.configure_message_input(false, cx);
+    }
+
+    pub(crate) fn on_control(&mut self, request: ControlRequest, cx: &mut Context<Self>) {
+        if matches!(
+            request.action,
+            ControlAction::ShowQuick | ControlAction::ShowFull
+        ) {
+            if let Some(session_id) = request.session_id.clone() {
+                let _ = self.cmd_tx.send(Command::Select(session_id));
+            }
+        }
+        match request.action {
+            ControlAction::ToggleQuick => {
+                if self.hidden {
+                    self.switch_to_quick(cx);
+                    self.reveal_if_hidden();
+                } else {
+                    self.hide_from_control(cx);
+                }
+            }
+            ControlAction::ShowQuick => {
+                self.switch_to_quick(cx);
+                if self.hidden {
+                    self.reveal_if_hidden();
+                } else {
+                    self.pending_activate = true;
+                }
+            }
+            ControlAction::ShowFull => {
+                self.switch_to_full(cx);
+                if self.hidden {
+                    self.reveal_if_hidden();
+                } else {
+                    self.pending_activate = true;
+                }
+            }
+            ControlAction::NewQuick => {
+                self.switch_to_quick(cx);
+                if self.hidden {
+                    self.reveal_if_hidden();
+                } else {
+                    self.pending_activate = true;
+                }
+                self.action_error = None;
+                let _ = self.cmd_tx.send(Command::NewSession);
+            }
+            ControlAction::ShowSettings => {
+                self.switch_to_full(cx);
+                if self.hidden {
+                    self.reveal_if_hidden();
+                } else {
+                    self.pending_activate = true;
+                }
+                self.show_settings = true;
+                self.pending_focus_input = false;
+                self.reload_settings_on_next_snapshot = true;
+                let _ = self.cmd_tx.send(Command::RefreshSettings);
+            }
+            ControlAction::Hide => self.hide_from_control(cx),
+        }
+        cx.notify();
     }
 
     pub(crate) fn api_request(&self, tag: &str, method: &str, path: String, body: Option<Value>) {

@@ -117,6 +117,68 @@ impl Launcher {
         card
     }
 
+    pub(crate) fn render_quick_approvals(&mut self, cx: &mut Context<Self>) -> Option<Div> {
+        let pending = self.snapshot.pending_approvals.clone();
+        let approval = pending.first()?;
+        let args_text = short_text(&one_line(&value_display_text(&approval.args)), 120);
+        let allow_id = approval.id.clone();
+        let deny_id = approval.id.clone();
+        let mut buttons = div().flex().flex_row().items_center().flex_wrap().gap_1();
+        buttons = buttons.child(action_button(
+            format!("quick-approval-allow-{}", approval.id),
+            "允许一次",
+            ButtonKind::Primary,
+            cx.listener(move |this, _, _, cx| {
+                this.on_approval_decision(allow_id.clone(), "approve", Some("once"), cx)
+            }),
+        ));
+        buttons = buttons.child(action_button(
+            format!("quick-approval-deny-{}", approval.id),
+            "拒绝",
+            ButtonKind::Danger,
+            cx.listener(move |this, _, _, cx| {
+                this.on_approval_decision(deny_id.clone(), "deny", None, cx)
+            }),
+        ));
+        buttons = buttons.child(action_button(
+            "quick-approval-expand",
+            "展开处理",
+            ButtonKind::Ghost,
+            cx.listener(|this, _, window, cx| this.expand_to_full(window, cx)),
+        ));
+        let title = if pending.len() > 1 {
+            format!("待审批 · {} · 另有 {} 项", approval.tool_name, pending.len() - 1)
+        } else {
+            format!("待审批 · {}", approval.tool_name)
+        };
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .w_full()
+                .px_3()
+                .py_2()
+                .bg(rgb(0x1c1b14))
+                .border_b_1()
+                .border_color(rgb(ACCENT))
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(ACCENT))
+                        .child(title),
+                )
+                .child(
+                    div()
+                        .whitespace_normal()
+                        .text_xs()
+                        .text_color(rgb(TEXT))
+                        .child(args_text),
+                )
+                .child(buttons),
+        )
+    }
+
     pub(crate) fn render_approvals(&mut self, cx: &mut Context<Self>) -> Div {
         let pending = self.snapshot.pending_approvals.clone();
         let mut container = div()

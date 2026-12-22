@@ -321,6 +321,7 @@ impl Launcher {
 
         let mut form = form_panel().child(template_section);
         if let Some(role) = selected_role {
+            let engine_choice = self.render_bot_engine_choice(cx);
             let quick_prompts = role.quick_prompts.join(" / ");
             let mut preview = div()
                 .flex()
@@ -395,6 +396,7 @@ impl Launcher {
                     self.hub_title_input.clone(),
                     dp(320.),
                 ))
+                .child(engine_choice)
                 .child(choice_group("模型（可选）", model_chips))
                 .child(
                     div()
@@ -409,6 +411,7 @@ impl Launcher {
                     cx.listener(Self::on_hub_create),
                 ));
         } else {
+            let engine_choice = self.render_bot_engine_choice(cx);
             form = form
                 .child(
                     div()
@@ -424,6 +427,7 @@ impl Launcher {
                     "系统提示词（可选）",
                     self.hub_content_input.clone(),
                 ))
+                .child(engine_choice)
                 .child(choice_group("模型（可选）", model_chips))
                 .child(
                     div()
@@ -439,6 +443,69 @@ impl Launcher {
                 ));
         }
         form
+    }
+
+    pub(crate) fn render_bot_engine_choice(&mut self, cx: &mut Context<Self>) -> Div {
+        let engines = self.engines.clone();
+        let mut chips = choice_chips();
+        let default_engine = self.engine.trim();
+        let default_label = if default_engine.is_empty() || default_engine == "fake" {
+            "跟随平台默认".to_string()
+        } else {
+            format!("跟随平台默认（{default_engine}）")
+        };
+        chips = chips.child(toggle_chip(
+            "hub-bot-engine-default",
+            default_label,
+            self.hub_bot_engine.is_empty(),
+            cx.listener(|this, _, _, cx| {
+                this.hub_bot_engine.clear();
+                this.hub_error = None;
+                cx.notify();
+            }),
+        ));
+        let available: Vec<_> = engines
+            .iter()
+            .filter(|engine| engine.available)
+            .cloned()
+            .collect();
+        for engine in &available {
+            let name = engine.name.clone();
+            let label = match engine.version.as_deref() {
+                Some(version) => format!("{name} · {version}"),
+                None => name.clone(),
+            };
+            let selected = self.hub_bot_engine == name;
+            let value = name.clone();
+            chips = chips.child(toggle_chip(
+                format!("hub-bot-engine-{name}"),
+                label,
+                selected,
+                cx.listener(move |this, _, _, cx| {
+                    this.hub_bot_engine = value.clone();
+                    this.hub_error = None;
+                    cx.notify();
+                }),
+            ));
+        }
+        let hint = if available.is_empty() {
+            "未读取到可用引擎；跟随平台默认，可在设置页点击「刷新引擎」重试。"
+        } else {
+            "Bot 默认跟随平台引擎；选择可用引擎可按 Bot 覆盖运行引擎。"
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap(dp(3.))
+            .w_full()
+            .child(choice_group("引擎（可选）", chips))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .whitespace_normal()
+                    .child(hint),
+            )
     }
 
     pub(crate) fn render_group_form(&mut self, cx: &mut Context<Self>) -> Div {

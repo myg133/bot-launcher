@@ -260,6 +260,7 @@ impl Launcher {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.session_menu = None;
         self.hide_window(window, cx);
     }
 
@@ -269,6 +270,7 @@ impl Launcher {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.session_menu = None;
         self.hide_window(window, cx);
     }
 
@@ -407,6 +409,7 @@ impl Launcher {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.session_menu = None;
         if self.show_hub {
             self.show_hub = false;
             self.show_settings = true;
@@ -436,7 +439,7 @@ impl Launcher {
     ) {
         self.renaming = false;
         self.rename_id = None;
-        self.delete_confirm_id = None;
+        self.session_menu = None;
         self.show_settings = false;
         self.show_hub = false;
         self.show_tasks = false;
@@ -458,7 +461,7 @@ impl Launcher {
         }
         self.renaming = false;
         self.rename_id = None;
-        self.delete_confirm_id = None;
+        self.session_menu = None;
         self.show_settings = false;
         self.show_hub = false;
         self.show_tasks = false;
@@ -489,21 +492,121 @@ impl Launcher {
         cx.notify();
     }
 
-    pub(crate) fn on_rename_start(
+    pub(crate) fn session_is_running(&self, id: &str) -> bool {
+        let summary_active = self
+            .snapshot
+            .sessions
+            .iter()
+            .find(|session| session.id == id)
+            .map(|session| session.active)
+            .unwrap_or(false);
+        let detail_active = self.snapshot.selected_id.as_deref() == Some(id)
+            && self
+                .snapshot
+                .detail
+                .as_ref()
+                .and_then(|detail| detail.latest_run.as_ref())
+                .is_some_and(model::run_is_active);
+        summary_active || detail_active
+    }
+
+    pub(crate) fn on_session_context_menu(
         &mut self,
-        _: &ClickEvent,
+        id: String,
+        event: &MouseDownEvent,
+        cx: &mut Context<Self>,
+    ) {
+        self.renaming = false;
+        self.rename_id = None;
+        self.action_error = None;
+        self.session_menu = Some(SessionContextMenu {
+            session_id: id,
+            x: event.position.x.as_f32(),
+            y: event.position.y.as_f32(),
+            confirm_delete: false,
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn on_session_menu_close(&mut self, cx: &mut Context<Self>) {
+        if self.session_menu.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn on_session_menu_rename(
+        &mut self,
+        id: String,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((id, title)) = self.selected_session() else {
-            self.action_error = Some("没有可重命名的会话".into());
+        self.session_menu = None;
+        let Some(session) = self
+            .snapshot
+            .sessions
+            .iter()
+            .find(|session| session.id == id)
+            .cloned()
+        else {
+            self.action_error = Some("会话不存在或已删除".into());
             cx.notify();
             return;
         };
         self.renaming = true;
         self.rename_id = Some(id);
-        TextInput::set_value(&self.rename_input, one_line(&title), cx);
+        self.action_error = None;
+        TextInput::set_value(&self.rename_input, one_line(&session.title), cx);
         TextInput::focus(&self.rename_input, window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn on_session_menu_delete(&mut self, id: String, cx: &mut Context<Self>) {
+        if self
+            .snapshot
+            .sessions
+            .iter()
+            .all(|session| session.id != id)
+        {
+            self.session_menu = None;
+            self.action_error = Some("会话不存在或已删除".into());
+            cx.notify();
+            return;
+        }
+        if self.session_is_running(&id) {
+            self.session_menu = None;
+            self.action_error = Some("该会话仍在运行，请先取消或等待完成".into());
+            cx.notify();
+            return;
+        }
+        if let Some(menu) = self.session_menu.as_mut() {
+            if menu.session_id == id {
+                menu.confirm_delete = true;
+            }
+        }
+        self.action_error = None;
+        cx.notify();
+    }
+
+    pub(crate) fn on_session_menu_delete_cancel(&mut self, cx: &mut Context<Self>) {
+        self.session_menu = None;
+        cx.notify();
+    }
+
+    pub(crate) fn on_session_menu_delete_confirm(
+        &mut self,
+        id: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.session_menu = None;
+        if self.session_is_running(&id) {
+            self.action_error = Some("该会话仍在运行，请先取消或等待完成".into());
+            cx.notify();
+            return;
+        }
+        self.renaming = false;
+        self.rename_id = None;
+        self.action_error = None;
+        let _ = self.cmd_tx.send(Command::DeleteSession { id });
         cx.notify();
     }
 
@@ -529,59 +632,6 @@ impl Launcher {
         self.rename_id = None;
         self.action_error = None;
         TextInput::focus(&self.msg_input, window, cx);
-        cx.notify();
-    }
-
-    pub(crate) fn on_delete_start(
-        &mut self,
-        _: &ClickEvent,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some((id, _)) = self.selected_session() else {
-            self.action_error = Some("没有可删除的会话".into());
-            cx.notify();
-            return;
-        };
-        if self
-            .snapshot
-            .detail
-            .as_ref()
-            .and_then(|detail| detail.latest_run.as_ref())
-            .is_some_and(model::run_is_active)
-        {
-            self.action_error = Some("当前会话仍在运行，请先取消或等待完成".into());
-            cx.notify();
-            return;
-        }
-        self.renaming = false;
-        self.rename_id = None;
-        self.delete_confirm_id = Some(id);
-        self.action_error = None;
-        cx.notify();
-    }
-
-    pub(crate) fn on_delete_cancel(
-        &mut self,
-        _: &ClickEvent,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.delete_confirm_id = None;
-        cx.notify();
-    }
-
-    pub(crate) fn on_delete_confirm(
-        &mut self,
-        _: &ClickEvent,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(id) = self.delete_confirm_id.take() else {
-            return;
-        };
-        self.action_error = None;
-        let _ = self.cmd_tx.send(Command::DeleteSession { id });
         cx.notify();
     }
 
@@ -664,12 +714,14 @@ impl Launcher {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.renaming && TextInput::is_focused(&self.rename_input, window, cx) {
+            self.submit_rename(cx);
+            return;
+        }
         if self.show_settings || self.show_hub || self.show_tasks {
             return;
         }
-        if self.renaming && TextInput::is_focused(&self.rename_input, window, cx) {
-            self.submit_rename(cx);
-        } else if TextInput::is_focused(&self.msg_input, window, cx) {
+        if TextInput::is_focused(&self.msg_input, window, cx) {
             self.send_message(cx);
             TextInput::focus(&self.msg_input, window, cx);
         }

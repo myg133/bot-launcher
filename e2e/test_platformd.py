@@ -191,6 +191,13 @@ class StubSidecar:
     def engine_capabilities(self, pi_version: str) -> list[dict]:
         return [
             {
+                "name": "fake",
+                "available": True,
+                "version": "test",
+                "parser": "pi",
+                "source": "config",
+            },
+            {
                 "name": "pi",
                 "available": True,
                 "version": pi_version,
@@ -1479,6 +1486,13 @@ class PlatformdCase(unittest.TestCase):
         self.assertEqual(status, 201, created_bot)
         bot = created_bot["bot"]
         self.assertEqual(bot["name"], "测试 Bot")
+        status, blank_engine = self.api(
+            "POST",
+            "/api/bots",
+            {"name": "空白引擎 Bot", "engine": "   "},
+        )
+        self.assertEqual(status, 201, blank_engine)
+        self.assertIsNone(blank_engine["bot"]["engine"])
         status, updated_bot = self.api(
             "PATCH", f"/api/bots/{bot['id']}", {"description": "更新后的描述"}
         )
@@ -5603,11 +5617,14 @@ class PlatformdCase(unittest.TestCase):
         self.assertEqual(status, 200, roles)
         self.assertGreaterEqual(len(roles["roles"]), 17)
         status, created = self.api(
-            "POST", "/api/bots/from-role", {"roleId": "coder", "name": "Coder2"}
+            "POST",
+            "/api/bots/from-role",
+            {"roleId": "coder", "name": "Coder2", "engine": "omp"},
         )
         self.assertEqual(status, 201, created)
         bot = created["bot"]
         self.assertEqual(bot["category"], "coding")
+        self.assertEqual(bot["engine"], "omp")
         self.assertIn("软件工程师", bot["systemPrompt"])
 
         status, contact = self.api(
@@ -9321,6 +9338,7 @@ class PlatformdCase(unittest.TestCase):
         self.assertEqual(payload["deliveryModes"], ["callback", "sse"])
         self.assertTrue(payload["authRequired"])
         engines = {engine["name"]: engine for engine in payload["engines"]}
+        self.assertNotIn("fake", engines)
         self.assertTrue(engines["pi"]["available"])
         self.assertEqual(engines["pi"]["version"], "1.10.0")
         self.assertEqual(engines["pi"]["parser"], "pi")
@@ -9336,6 +9354,7 @@ class PlatformdCase(unittest.TestCase):
         status, refreshed = self.api("POST", "/api/engines/refresh")
         self.assertEqual(status, 200, refreshed)
         refreshed_engines = {engine["name"]: engine for engine in refreshed["engines"]}
+        self.assertNotIn("fake", refreshed_engines)
         self.assertEqual(refreshed_engines["pi"]["version"], "1.10.1")
         self.assertEqual(refreshed_engines["omp"]["source"], "discovered")
         self.assertEqual(self.stub.engine_refresh_count, 1)

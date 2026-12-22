@@ -38,6 +38,32 @@ pub(crate) fn chip_label(active: bool, label: &str) -> String {
     }
 }
 
+pub(crate) fn context_menu_item(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    danger: bool,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_row()
+        .items_center()
+        .w_full()
+        .px(dp(10.))
+        .py(dp(6.))
+        .rounded(dp(4.))
+        .cursor_pointer()
+        .text_size(dp(12.))
+        .line_height(dp(16.))
+        .text_color(rgb(if danger { DANGER } else { TEXT }))
+        .hover(|style| {
+            style.bg(rgb(if danger { 0x2e1c1f } else { 0x22304a }))
+        })
+        .on_click(on_click)
+        .child(label.into())
+}
+
 pub(crate) fn toggle_chip(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,

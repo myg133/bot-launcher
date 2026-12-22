@@ -15,14 +15,19 @@ use super::state::{
 };
 use super::view::PetView;
 
-pub(crate) fn toggle_launcher() {
+pub(crate) fn control_launcher(action: &str, session_id: Option<&str>) {
     let script = std::env::var("PIBOT_TOGGLE_SCRIPT").unwrap_or_else(|_| {
         format!(
             "{}/../scripts/pibot-toggle.sh",
             env!("CARGO_MANIFEST_DIR")
         )
     });
-    let _ = Command::new(script)
+    let mut command = Command::new(script);
+    command.arg(action);
+    if let Some(session_id) = session_id.filter(|value| !value.trim().is_empty()) {
+        command.arg("--session").arg(session_id);
+    }
+    let _ = command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

@@ -1,6 +1,6 @@
 use gpui::{
-    canvas, div, prelude::*, px, rgb, Context, CursorStyle, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Render, SharedString, Window,
+    canvas, div, prelude::*, px, rgb, ClickEvent, Context, CursorStyle, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Render, SharedString, Window,
 };
 use std::sync::mpsc::Sender;
 use std::time::Duration;
@@ -13,7 +13,7 @@ use super::state::{
     badge_content, bubble_message, color_luminance, mix_color, state_accent, BotIdentity,
     PetEvent, PetInfo, VisualState, ANIMATION_TICK_MS, FONT_UI,
 };
-use super::window::toggle_launcher;
+use super::window::control_launcher;
 
 pub(crate) struct PetView {
     pub(crate) info: PetInfo,
@@ -21,7 +21,10 @@ pub(crate) struct PetView {
     events: Sender<PetEvent>,
     pub(crate) frame: u64,
     press_origin: Option<gpui::Point<gpui::Pixels>>,
+    press_click_count: usize,
     drag_handled: bool,
+    menu_open: bool,
+    menu_until_frame: u64,
 }
 
 impl PetView {
@@ -52,7 +55,10 @@ impl PetView {
             events,
             frame: 0,
             press_origin: None,
+            press_click_count: 0,
             drag_handled: false,
+            menu_open: false,
+            menu_until_frame: 0,
         }
     }
 
@@ -63,7 +69,12 @@ impl PetView {
         _cx: &mut Context<Self>,
     ) {
         if event.button == MouseButton::Left {
+            if self.menu_open {
+                self.press_origin = None;
+                return;
+            }
             self.press_origin = Some(event.position);
+            self.press_click_count = event.click_count;
             self.drag_handled = false;
         }
     }
@@ -84,6 +95,7 @@ impl PetView {
         let dy = (f32::from(event.position.y) - f32::from(origin.y)).abs();
         if dx > 4.0 || dy > 4.0 {
             self.press_origin = None;
+            self.menu_open = false;
             self.drag_handled = true;
             window.start_window_move();
         }
@@ -96,17 +108,146 @@ impl PetView {
         cx: &mut Context<Self>,
     ) {
         let clicked = self.press_origin.take().is_some() && !self.drag_handled;
+        let click_count = self.press_click_count;
         self.drag_handled = false;
+        self.press_click_count = 0;
         if !clicked || event.button != MouseButton::Left {
             return;
         }
-        toggle_launcher();
+        if self.menu_open {
+            self.menu_open = false;
+            cx.notify();
+            return;
+        }
+        let session_id = if self.is_default {
+            None
+        } else {
+            self.info.session_id.clone()
+        };
+        if click_count >= 2 {
+            control_launcher("show-full", session_id.as_deref());
+        } else {
+            control_launcher("show-quick", session_id.as_deref());
+        }
         if !self.is_default
             && VisualState::from_raw(&self.info.state) == VisualState::Error
         {
             let _ = self.events.send(PetEvent::Dismiss(self.info.bot_id.clone()));
         }
         cx.notify();
+    }
+
+    fn open_pet_menu(
+        &mut self,
+        _event: &MouseDownEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.press_origin = None;
+        self.drag_handled = false;
+        if self.menu_open {
+            self.menu_open = false;
+        } else {
+            self.menu_open = true;
+            self.menu_until_frame = self.frame.saturating_add(50);
+        }
+        cx.notify();
+    }
+
+    fn pet_menu_item(
+        id: &'static str,
+        label: &'static str,
+        cx: &mut Context<Self>,
+        on_click: impl Fn(&mut Self, &ClickEvent, &mut Window, &mut Context<Self>) + 'static,
+    ) -> gpui::Stateful<gpui::Div> {
+        div()
+            .id(id)
+            .flex()
+            .flex_row()
+            .items_center()
+            .w_full()
+            .h(px(23.))
+            .px(px(7.))
+            .rounded(px(4.))
+            .cursor_pointer()
+            .text_size(px(11.))
+            .text_color(rgb(0xe7edf5))
+            .hover(|style| style.bg(rgb(0x22304a)))
+            .on_click(cx.listener(on_click))
+            .child(label)
+    }
+
+    fn render_pet_menu(&mut self, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let session_id = if self.is_default {
+            None
+        } else {
+            self.info.session_id.clone()
+        };
+        let session_full = session_id.clone();
+        let menu = div()
+            .id("pet-context-menu")
+            .absolute()
+            .left(px(0.))
+            .top(px(0.))
+            .w_full()
+            .h_full()
+            .occlude()
+            .flex()
+            .flex_col()
+            .justify_center()
+            .gap(px(1.))
+            .p(px(4.))
+            .rounded(px(6.))
+            .bg(rgb(0x171d27))
+            .border_1()
+            .border_color(rgb(0x334155))
+            .on_mouse_exit(cx.listener(|this, _, _, cx| {
+                if this.menu_open {
+                    this.menu_open = false;
+                    cx.notify();
+                }
+            }))
+            .child(Self::pet_menu_item(
+                "pet-menu-new",
+                "新对话",
+                cx,
+                |this, _, _, cx| {
+                    this.menu_open = false;
+                    control_launcher("new-quick", None);
+                    cx.notify();
+                },
+            ))
+            .child(Self::pet_menu_item(
+                "pet-menu-full",
+                "完整窗口",
+                cx,
+                move |this, _, _, cx| {
+                    this.menu_open = false;
+                    control_launcher("show-full", session_full.as_deref());
+                    cx.notify();
+                },
+            ))
+            .child(Self::pet_menu_item(
+                "pet-menu-settings",
+                "设置",
+                cx,
+                |this, _, _, cx| {
+                    this.menu_open = false;
+                    control_launcher("show-settings", None);
+                    cx.notify();
+                },
+            ))
+            .child(Self::pet_menu_item(
+                "pet-menu-hide",
+                "隐藏",
+                cx,
+                |this, _, _, cx| {
+                    this.menu_open = false;
+                    control_launcher("hide", None);
+                    cx.notify();
+                },
+            ));
+        menu
     }
 }
 
@@ -410,8 +551,12 @@ impl Render for PetView {
                 );
         }
 
-        div()
+        if self.menu_open && self.frame >= self.menu_until_frame {
+            self.menu_open = false;
+        }
+        let mut surface = div()
             .id("pet-surface")
+            .relative()
             .size_full()
             .flex()
             .flex_col()
@@ -421,9 +566,14 @@ impl Render for PetView {
             .font_family(FONT_UI)
             .cursor(CursorStyle::PointingHand)
             .on_mouse_down(MouseButton::Left, cx.listener(Self::start_click_or_drag))
+            .on_mouse_down(MouseButton::Right, cx.listener(Self::open_pet_menu))
             .on_mouse_move(cx.listener(Self::move_click_or_drag))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::finish_click_or_drag))
             .child(bubble)
-            .child(avatar_slot)
+            .child(avatar_slot);
+        if self.menu_open {
+            surface = surface.child(self.render_pet_menu(cx));
+        }
+        surface
     }
 }

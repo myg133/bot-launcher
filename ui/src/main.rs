@@ -11,8 +11,10 @@ mod hub_actions;
 mod hub_audit;
 mod hub_forms;
 mod input;
+mod ipc;
 mod messages;
 mod model;
+mod quick;
 mod run_helpers;
 mod settings;
 mod theme;
@@ -22,10 +24,10 @@ mod window_helpers;
 mod worker;
 
 use gpui::{
-    actions, canvas, div, point, prelude::*, px, rgb, relative, size, Bounds, ClickEvent, Context,
-    CursorStyle, Div, ElementId, Entity, FocusHandle, KeyBinding, MouseButton, PathBuilder, Render,
-    ResizeEdge, SharedString, Stateful, TitlebarOptions, Window, WindowBounds, WindowDecorations,
-    WindowOptions,
+    actions, anchored, canvas, deferred, div, point, prelude::*, px, rgb, relative, size, Bounds,
+    ClickEvent, Context, CursorStyle, Div, ElementId, Entity, FocusHandle, KeyBinding,
+    MouseButton, MouseDownEvent, PathBuilder, Render, ResizeEdge, SharedString, Stateful,
+    TitlebarOptions, Window, WindowBounds, WindowDecorations, WindowOptions,
 };
 use gpui_platform::application;
 use input::TextInput;
@@ -83,11 +85,20 @@ struct Launcher {
     vision_models: Vec<String>,
     vision_payload: Option<VisionPayload>,
     engines: Vec<EngineCapabilityInfo>,
+    quick_mode: bool,
+    hidden: bool,
+    full_window_size: (f32, f32),
+    full_origin: Option<(i32, i32)>,
+    pending_window_placement: Option<WindowMode>,
+    pending_minimize: bool,
+    pending_activate: bool,
+    quick_scroll: gpui::ScrollHandle,
+    _activation_subscription: gpui::Subscription,
     show_settings: bool,
     show_tasks: bool,
     renaming: bool,
     rename_id: Option<String>,
-    delete_confirm_id: Option<String>,
+    session_menu: Option<SessionContextMenu>,
     settings_error: Option<String>,
     settings_notice: Option<String>,
     action_error: Option<String>,
@@ -98,6 +109,10 @@ struct Launcher {
     pending_resize: Option<(f32, f32)>,
     pending_scale: Option<f32>,
     pending_focus_input: bool,
+    quick_activation_armed: bool,
+    quick_window_active: bool,
+    quick_activation_epoch: u64,
+    quick_shown_at: std::time::Instant,
     show_hub: bool,
     show_hub_form: bool,
     hub_tab: HubTab,
@@ -123,6 +138,7 @@ struct Launcher {
     group_coordinator: Option<String>,
     group_members: Vec<String>,
     hub_bot_model: String,
+    hub_bot_engine: String,
     hub_memory_category: String,
     hub_memory_scope: String,
     hub_knowledge_scope: String,
@@ -134,18 +150,17 @@ struct Launcher {
 
 impl Render for Launcher {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if let Some(scale) = self.pending_scale.take() {
-            window.set_rem_size(px(16.0 * scale));
+        self.apply_pending_window_state(window, cx);
+        if self.quick_mode
+            && !self.hidden
+            && window.is_window_active()
+            && self.quick_shown_at.elapsed() >= Duration::from_millis(250)
+        {
+            self.quick_window_active = true;
+            self.quick_activation_armed = true;
         }
-        if let Some((width, height)) = self.pending_resize.take() {
-            window.resize(size(px(width), px(height)));
-        }
-        if self.pending_focus_input {
-            self.pending_focus_input = false;
-            let input = self.msg_input.clone();
-            window.defer(cx, move |window, cx| {
-                TextInput::focus(&input, window, cx);
-            });
+        if self.quick_mode {
+            return self.render_quick(cx).into_any_element();
         }
         div()
             .relative()
@@ -268,6 +283,7 @@ impl Render for Launcher {
                         .child("◢"),
                 ),
             )
+            .into_any_element()
     }
 }
 
@@ -277,15 +293,23 @@ impl gpui::Focusable for Launcher {
     }
 }
 
-fn run_example() {
-    application().run(|cx: &mut gpui::App| {
+fn run_example(initial: LaunchOptions) {
+    let width = match initial.mode {
+        WindowMode::Quick => QUICK_WINDOW_W,
+        WindowMode::Full => DEFAULT_FULL_WINDOW_W,
+    };
+    let height = match initial.mode {
+        WindowMode::Quick => QUICK_WINDOW_H,
+        WindowMode::Full => DEFAULT_FULL_WINDOW_H,
+    };
+    application().run(move |cx: &mut gpui::App| {
         cx.bind_keys(input::bind_input_keys());
         cx.bind_keys([
             KeyBinding::new("escape", HideWindow, None),
             KeyBinding::new("ctrl-alt-shift-escape", EmergencyStopComputer, None),
         ]);
 
-        let bounds = Bounds::centered(None, size(px(680.), px(460.)), cx);
+        let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -303,19 +327,74 @@ fn run_example() {
                 ..Default::default()
             },
             |window, cx| {
-                let launcher = cx.new(|cx| Launcher::new(window, cx));
-                let input = launcher.read(cx).msg_input.clone();
-                TextInput::focus(&input, window, cx);
+                let launcher = cx.new(|cx| Launcher::new(window, initial, cx));
+                if !launcher.read(cx).show_settings {
+                    let input = launcher.read(cx).msg_input.clone();
+                    TextInput::focus(&input, window, cx);
+                }
                 launcher
             },
         )
         .detach_and_log_err(cx);
+        ipc::ensure_launcher_visible_on_start();
         cx.activate(true);
     });
 }
 
+fn parse_launch_options() -> LaunchOptions {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut options = LaunchOptions::default();
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--quick" => options.mode = WindowMode::Quick,
+            "--full" => options.mode = WindowMode::Full,
+            "--settings" => {
+                options.mode = WindowMode::Full;
+                options.show_settings = true;
+            }
+            "--new-session" => options.new_session = true,
+            "--session" => {
+                if let Some(session) = args.get(index + 1) {
+                    options.session_id = Some(session.clone());
+                    index += 1;
+                }
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+    options
+}
+
 fn main() {
-    run_example();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(position) = args.iter().position(|arg| arg == "--ctl") {
+        let action = args
+            .get(position + 1)
+            .map(String::as_str)
+            .unwrap_or("toggle-quick");
+        let session = args
+            .iter()
+            .position(|arg| arg == "--session")
+            .and_then(|index| args.get(index + 1))
+            .cloned();
+        let status = match ipc::control_request(action, session) {
+            Ok(request) => match ipc::send_control(&request) {
+                Ok(()) => 0,
+                Err(error) => {
+                    eprintln!("pibot-launcher: {error}");
+                    1
+                }
+            },
+            Err(error) => {
+                eprintln!("pibot-launcher: {error}");
+                1
+            }
+        };
+        std::process::exit(status);
+    }
+    run_example(parse_launch_options());
 }
 
 #[cfg(test)]
@@ -388,6 +467,47 @@ mod tests {
     fn display_values_are_readable() {
         assert_eq!(value_display_text(&json!({"total": 0.5})), "total: 0.5");
         assert_eq!(value_display_text(&json!(["a", "b"])), "a、b");
+    }
+
+    #[test]
+    fn engine_capabilities_parse_for_bot_and_agent_views() {
+        let engines = model::parse_engine_capabilities(&json!({
+            "engines": [
+                {"name": "fake", "available": true, "version": "test"},
+                {
+                    "name": "pi",
+                    "available": true,
+                    "version": "1.10.0",
+                    "parser": "pi",
+                    "modelSource": "engine",
+                    "source": "config",
+                    "executable": "/usr/bin/pi",
+                    "supportsAttachments": true,
+                    "supportsMcp": true
+                },
+                {
+                    "name": "missing-cli",
+                    "available": false,
+                    "unavailableReason": "未找到命令"
+                }
+            ]
+        }));
+        assert_eq!(engines.len(), 2);
+        assert_eq!(engines[0].name, "pi");
+        assert!(engines[0].available);
+        assert_eq!(engines[0].version.as_deref(), Some("1.10.0"));
+        assert_eq!(engines[0].parser.as_deref(), Some("pi"));
+        assert_eq!(engines[0].model_source.as_deref(), Some("engine"));
+        assert_eq!(engines[0].source.as_deref(), Some("config"));
+        assert_eq!(engines[0].executable.as_deref(), Some("/usr/bin/pi"));
+        assert_eq!(engines[0].supports_attachments, Some(true));
+        assert_eq!(engines[0].supports_mcp, Some(true));
+        assert_eq!(engines[1].name, "missing-cli");
+        assert!(!engines[1].available);
+        assert_eq!(
+            engines[1].unavailable_reason.as_deref(),
+            Some("未找到命令")
+        );
     }
 
     #[test]

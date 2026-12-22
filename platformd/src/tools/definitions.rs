@@ -457,7 +457,7 @@ pub fn build_tools() -> Vec<ToolDef> {
                     "runtime": {
                         "type": "object",
                         "properties": {
-                            "engine": {"type": "string", "description": "引擎名，如 pi / fake"},
+                            "engine": {"type": "string", "description": "引擎名，如 pi / omp / mcode"},
                             "modelId": {"type": ["string", "null"], "description": "模型 ID；传 null 可清空"},
                             "baseUrl": {"type": ["string", "null"], "description": "模型 Base URL；传 null 可清空"},
                             "modelTokenEnv": {"type": ["string", "null"], "description": "Token 环境变量名（不暴露 token 值）；传 null 可清空"},

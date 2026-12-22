@@ -3,7 +3,7 @@ name = "pibot-platformd"
 version = "0.1.0"
 edition = "2021"
 description = "Local platform daemon for the Pi Bot lightweight launcher"
-license = "MIT"
+license-file = "../LICENSE"
 
 [dependencies]
 agent-sidecar-contracts = { path = "/home/myg133/Projects/agent_sidecar/crates/contracts" }

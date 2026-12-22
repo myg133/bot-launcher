@@ -4,20 +4,6 @@
   },
   "discover_engines": true,
   "engines": {
-    "fake": {
-      "command": [
-        "python3",
-        "/home/myg133/Projects/agent_sidecar/conformance/fake_agent.py",
-        "--mode",
-        "normal",
-        "--format",
-        "pi",
-        "--text",
-        "{\"text\":\"你好，这是 fake 引擎的本地回复。\"}"
-      ],
-      "version_args": [],
-      "parser": "pi"
-    },
     "pi": {
       "command": [
         "/home/myg133/Projects/agent-launcher/scripts/pi-mcp-bridge-filter.sh",

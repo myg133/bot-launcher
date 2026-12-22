@@ -3,6 +3,7 @@ name = "pibot-launcher"
 version = "0.1.0"
 edition = "2021"
 description = "Low-memory GPUI launcher for Pi Bot's local platform daemon"
+license-file = "../LICENSE"
 
 [workspace]
 

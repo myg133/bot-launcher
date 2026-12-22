@@ -79,13 +79,28 @@ impl Launcher {
     }
 
     pub(crate) fn render_messages(&mut self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let mut list = div()
-            .flex()
-            .flex_col()
-            .gap_3()
+        let list = self.render_message_body(false, cx);
+        div()
+            .id("messages-scroll")
+            .flex_1()
+            .min_h(px(0.))
             .w_full()
-            .px_4()
-            .py_3();
+            .overflow_y_scroll()
+            .track_scroll(&self.messages_scroll)
+            .child(list)
+    }
+
+    pub(crate) fn render_quick_messages(&mut self, cx: &mut Context<Self>) -> Div {
+        self.render_message_body(true, cx)
+    }
+
+    fn render_message_body(&mut self, recent_only: bool, cx: &mut Context<Self>) -> Div {
+        let base = if recent_only {
+            div().gap_2().px_3().py_2()
+        } else {
+            div().gap_3().px_4().py_3()
+        };
+        let mut list = base.flex().flex_col().w_full();
 
         if let Some(detail) = self.snapshot.detail.as_ref() {
             if detail.messages.is_empty() {
@@ -96,10 +111,23 @@ impl Launcher {
                         .text_center()
                         .text_sm()
                         .text_color(rgb(MUTED))
-                        .child("还没有消息。输入内容后按 Ctrl+Enter 发送。"),
+                        .child(if recent_only {
+                            "输入内容后按 Enter 发送。"
+                        } else {
+                            "还没有消息。输入内容后按 Ctrl+Enter 发送。"
+                        }),
                 );
             }
-            for message in &detail.messages {
+            let start = if recent_only {
+                detail
+                    .messages
+                    .iter()
+                    .rposition(|message| message.role == "user")
+                    .unwrap_or_else(|| detail.messages.len().saturating_sub(2))
+            } else {
+                0
+            };
+            for message in &detail.messages[start..] {
                 let hidden_raw_structured = detail.latest_run.as_ref().is_some_and(|run| {
                     message.role == "assistant"
                         && message.run_id.as_deref() == Some(run.run_id.as_str())
@@ -265,18 +293,15 @@ impl Launcher {
                     .text_center()
                     .text_sm()
                     .text_color(rgb(MUTED))
-                    .child("选择左侧会话，或直接输入消息开始新对话。"),
+                    .child(if recent_only {
+                        "输入内容后按 Enter 发送。"
+                    } else {
+                        "选择左侧会话，或直接输入消息开始新对话。"
+                    }),
             );
         }
 
-        div()
-            .id("messages-scroll")
-            .flex_1()
-            .min_h(px(0.))
-            .w_full()
-            .overflow_y_scroll()
-            .track_scroll(&self.messages_scroll)
-            .child(list)
+        list
     }
 
     pub(crate) fn render_run_details(&self, run: &model::RunView) -> Option<Div> {

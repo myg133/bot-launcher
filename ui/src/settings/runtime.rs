@@ -118,7 +118,7 @@ impl Launcher {
                     .whitespace_normal()
                     .child(
                         "引擎由 sidecar 本地检测：已配置引擎 + 自动发现的本地 CLI（pi/omp/mcode 等），\
-                         不可用引擎显示原因；fake 仅用于本地测试。\
+                         不可用引擎显示原因；\
                          超时范围 5–86400 秒，超时后自动终止运行。",
                     ),
             )

@@ -5,6 +5,55 @@ pub(crate) enum ButtonKind {
     Danger,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct SessionContextMenu {
+    pub(crate) session_id: String,
+    pub(crate) x: f32,
+    pub(crate) y: f32,
+    pub(crate) confirm_delete: bool,
+}
+
+pub(crate) const DEFAULT_FULL_WINDOW_W: f32 = 680.0;
+pub(crate) const DEFAULT_FULL_WINDOW_H: f32 = 460.0;
+pub(crate) const QUICK_WINDOW_W: f32 = 420.0;
+pub(crate) const QUICK_WINDOW_H: f32 = 340.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WindowMode {
+    Full,
+    Quick,
+}
+
+impl Default for WindowMode {
+    fn default() -> Self {
+        Self::Full
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ControlAction {
+    ToggleQuick,
+    ShowQuick,
+    ShowFull,
+    NewQuick,
+    ShowSettings,
+    Hide,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ControlRequest {
+    pub(crate) action: ControlAction,
+    pub(crate) session_id: Option<String>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct LaunchOptions {
+    pub(crate) mode: WindowMode,
+    pub(crate) session_id: Option<String>,
+    pub(crate) new_session: bool,
+    pub(crate) show_settings: bool,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HubTab {
     Bots,

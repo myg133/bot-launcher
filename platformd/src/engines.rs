@@ -63,6 +63,20 @@ async fn sidecar_request(
     })
 }
 
+fn public_engines(value: &Value, key: &str) -> Vec<Value> {
+    value
+        .get(key)
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter(|item| item.get("name").and_then(Value::as_str) != Some("fake"))
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 pub(crate) async fn list_engines_handler(
     State(state): State<AppState>,
 ) -> Result<Json<Value>, AppError> {
@@ -74,7 +88,7 @@ pub(crate) async fn list_engines_handler(
     )
     .await?;
     Ok(Json(json!({
-        "engines": value.get("engines").cloned().unwrap_or_else(|| json!([])),
+        "engines": public_engines(&value, "engines"),
         "protocolVersions": value.get("protocolVersions").cloned().unwrap_or_else(|| json!([])),
         "limits": value.get("limits").cloned().unwrap_or(Value::Null),
         "deliveryModes": value.get("deliveryModes").cloned().unwrap_or_else(|| json!([])),
@@ -92,10 +106,10 @@ pub(crate) async fn refresh_engines_handler(
         Duration::from_secs(20),
     )
     .await?;
-    let engines = value
-        .get("items")
-        .or_else(|| value.get("engines"))
-        .cloned()
-        .unwrap_or_else(|| json!([]));
+    let engines = if value.get("items").is_some() {
+        public_engines(&value, "items")
+    } else {
+        public_engines(&value, "engines")
+    };
     Ok(Json(json!({ "engines": engines })))
 }

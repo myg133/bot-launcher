@@ -107,7 +107,6 @@ impl Launcher {
                     )),
             );
         }
-        view = view.child(self.render_session_header(cx));
         if let Some(card) = self.render_user_question_bar(cx) {
             view = view.child(card);
         }

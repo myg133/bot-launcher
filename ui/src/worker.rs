@@ -3,6 +3,7 @@
 
 use crate::http;
 use crate::model::*;
+use crate::types::ControlRequest;
 use serde_json::{json, Value};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::thread;
@@ -59,6 +60,7 @@ pub enum Event {
     SessionDeleted(Result<String, String>),
     Saved(Result<SettingsPayload, String>),
     ActionError(String),
+    Control(ControlRequest),
     ApiResult {
         tag: String,
         result: Result<Value, String>,

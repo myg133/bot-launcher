@@ -183,7 +183,8 @@ impl Launcher {
             .into_iter()
             .map(|session| {
                 let is_selected = selected.as_deref() == Some(session.id.as_str());
-                let id = session.id.clone();
+                let is_renaming =
+                    self.renaming && self.rename_id.as_deref() == Some(session.id.as_str());
                 let title = one_line(&session.title);
                 let preview = session.preview.as_deref().map(one_line);
                 let active = session.active;
@@ -195,53 +196,102 @@ impl Launcher {
                     .w_full()
                     .px_3()
                     .py_2()
-                    .cursor_pointer()
                     .bg(rgb(if is_selected {
                         0x22304a
                     } else {
                         SIDEBAR
-                    }))
-                    .hover(|style| style.bg(rgb(0x1c2433)))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.on_select_session(id.clone(), window, cx)
-                    }))
-                    .child(
+                    }));
+                if !is_renaming {
+                    let select_id = session.id.clone();
+                    let menu_id = session.id;
+                    row = row
+                        .cursor_pointer()
+                        .hover(|style| style.bg(rgb(0x1c2433)))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.on_select_session(select_id.clone(), window, cx)
+                        }))
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                                this.on_session_context_menu(menu_id.clone(), event, cx)
+                            }),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_1()
+                                .w_full()
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w(px(0.))
+                                        .truncate()
+                                        .text_sm()
+                                        .text_color(rgb(if is_selected { TEXT } else { 0xc8d1de }))
+                                        .child(title),
+                                )
+                                .when(active, |row| {
+                                    row.child(
+                                        div()
+                                            .flex_none()
+                                            .text_xs()
+                                            .text_color(rgb(ACCENT))
+                                            .child("●"),
+                                    )
+                                }),
+                        );
+                    if let Some(preview) = preview {
+                        row = row.child(
+                            div()
+                                .w_full()
+                                .truncate()
+                                .text_xs()
+                                .text_color(rgb(MUTED))
+                                .child(preview),
+                        );
+                    }
+                    row
+                } else {
+                    row.child(
                         div()
                             .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_1()
+                            .flex_col()
+                            .gap(dp(4.))
                             .w_full()
                             .child(
                                 div()
-                                    .flex_1()
-                                    .min_w(px(0.))
-                                    .truncate()
-                                    .text_sm()
-                                    .text_color(rgb(if is_selected { TEXT } else { 0xc8d1de }))
-                                    .child(title),
+                                    .w_full()
+                                    .px(dp(6.))
+                                    .py(dp(4.))
+                                    .rounded(dp(5.))
+                                    .bg(rgb(INPUT_BG))
+                                    .border_1()
+                                    .border_color(rgb(ACCENT))
+                                    .child(self.rename_input.clone()),
                             )
-                            .when(active, |row| {
-                                row.child(
-                                    div()
-                                        .flex_none()
-                                        .text_xs()
-                                        .text_color(rgb(ACCENT))
-                                        .child("●"),
-                                )
-                            }),
-                    );
-                if let Some(preview) = preview {
-                    row = row.child(
-                        div()
-                            .w_full()
-                            .truncate()
-                            .text_xs()
-                            .text_color(rgb(MUTED))
-                            .child(preview),
-                    );
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_1()
+                                    .child(action_button(
+                                        "rename-save",
+                                        "保存",
+                                        ButtonKind::Primary,
+                                        cx.listener(Self::on_rename_save),
+                                    ))
+                                    .child(action_button(
+                                        "rename-cancel",
+                                        "取消",
+                                        ButtonKind::Ghost,
+                                        cx.listener(Self::on_rename_cancel),
+                                    )),
+                            ),
+                    )
                 }
-                row
             })
             .collect();
 
@@ -297,21 +347,119 @@ impl Launcher {
                     .child("守护进程未连接"),
             );
         }
+        if let Some(menu) = self.session_menu.clone() {
+            let panel = self.render_session_context_menu(menu.clone(), cx);
+            sidebar = sidebar.child(
+                deferred(
+                    anchored()
+                        .position(point(px(menu.x), px(menu.y)))
+                        .snap_to_window_with_margin(px(6.))
+                        .child(panel),
+                )
+                .with_priority(100),
+            );
+        }
         sidebar
     }
 
-    pub(crate) fn render_session_header(&mut self, cx: &mut Context<Self>) -> Div {
-        let selected = self.selected_session();
-        let title = selected
-            .as_ref()
-            .map(|(_, title)| one_line(title))
+    pub(crate) fn render_session_context_menu(
+        &mut self,
+        menu: SessionContextMenu,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let title = self
+            .snapshot
+            .sessions
+            .iter()
+            .find(|session| session.id == menu.session_id)
+            .map(|session| one_line(&session.title))
+            .unwrap_or_else(|| "会话".into());
+        let mut panel = div()
+            .id("session-context-menu")
+            .flex()
+            .flex_col()
+            .gap(dp(2.))
+            .w(dp(168.))
+            .p(dp(4.))
+            .rounded(dp(6.))
+            .bg(rgb(0x171d27))
+            .border_1()
+            .border_color(rgb(BORDER))
+            .shadow_lg()
+            .occlude()
+            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                this.on_session_menu_close(cx)
+            }))
+            .child(
+                div()
+                    .px(dp(8.))
+                    .py(dp(4.))
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .truncate()
+                    .child(short_text(&title, 24)),
+            );
+        if menu.confirm_delete {
+            let confirm_id = menu.session_id.clone();
+            panel = panel
+                .child(
+                    div()
+                        .px(dp(8.))
+                        .py(dp(5.))
+                        .text_xs()
+                        .text_color(rgb(DANGER))
+                        .whitespace_normal()
+                        .child("删除该会话及记录？"),
+                )
+                .child(context_menu_item(
+                    "session-menu-delete-confirm",
+                    "确认删除",
+                    true,
+                    cx.listener(move |this, _, _, cx| {
+                        this.on_session_menu_delete_confirm(confirm_id.clone(), cx)
+                    }),
+                ))
+                .child(context_menu_item(
+                    "session-menu-delete-cancel",
+                    "取消",
+                    false,
+                    cx.listener(|this, _, _, cx| this.on_session_menu_delete_cancel(cx)),
+                ));
+        } else {
+            let rename_id = menu.session_id.clone();
+            let delete_id = menu.session_id;
+            panel = panel
+                .child(context_menu_item(
+                    "session-menu-rename",
+                    "重命名",
+                    false,
+                    cx.listener(move |this, _, window, cx| {
+                        this.on_session_menu_rename(rename_id.clone(), window, cx)
+                    }),
+                ))
+                .child(context_menu_item(
+                    "session-menu-delete",
+                    "删除",
+                    true,
+                    cx.listener(move |this, _, _, cx| {
+                        this.on_session_menu_delete(delete_id.clone(), cx)
+                    }),
+                ));
+        }
+        panel
+    }
+
+    pub(crate) fn render_session_header(&mut self, _cx: &mut Context<Self>) -> Div {
+        let title = self
+            .selected_session()
+            .map(|(_, title)| one_line(&title))
             .unwrap_or_else(|| "新对话".into());
         let workdir = self
             .snapshot
             .detail
             .as_ref()
             .and_then(|detail| detail.workdir.clone());
-        let mut header = div()
+        div()
             .flex()
             .flex_row()
             .items_center()
@@ -321,34 +469,8 @@ impl Launcher {
             .px_4()
             .py_2()
             .border_b_1()
-            .border_color(rgb(BORDER));
-        if self.renaming {
-            header = header
-                .child(
-                    div()
-                        .w(dp(220.))
-                        .px_2()
-                        .py(dp(4.))
-                        .rounded(dp(5.))
-                        .bg(rgb(INPUT_BG))
-                        .border_1()
-                        .border_color(rgb(BORDER))
-                        .child(self.rename_input.clone()),
-                )
-                .child(action_button(
-                    "rename-save",
-                    "保存",
-                    ButtonKind::Primary,
-                    cx.listener(Self::on_rename_save),
-                ))
-                .child(action_button(
-                    "rename-cancel",
-                    "取消",
-                    ButtonKind::Ghost,
-                    cx.listener(Self::on_rename_cancel),
-                ));
-        } else {
-            header = header.child(
+            .border_color(rgb(BORDER))
+            .child(
                 div()
                     .flex()
                     .flex_col()
@@ -371,45 +493,6 @@ impl Launcher {
                                 .child(format!("工作区: {path}")),
                         )
                     }),
-            );
-            if let Some((session_id, _)) = selected.as_ref() {
-                if self.delete_confirm_id.as_deref() == Some(session_id.as_str()) {
-                    header = header
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(rgb(DANGER))
-                                .child("删除该会话及记录？"),
-                        )
-                        .child(action_button(
-                            "delete-cancel",
-                            "取消",
-                            ButtonKind::Ghost,
-                            cx.listener(Self::on_delete_cancel),
-                        ))
-                        .child(action_button(
-                            "delete-confirm",
-                            "确认删除",
-                            ButtonKind::Danger,
-                            cx.listener(Self::on_delete_confirm),
-                        ));
-                } else {
-                    header = header
-                        .child(action_button(
-                            "rename-start",
-                            "重命名",
-                            ButtonKind::Ghost,
-                            cx.listener(Self::on_rename_start),
-                        ))
-                        .child(action_button(
-                            "delete-start",
-                            "删除",
-                            ButtonKind::Ghost,
-                            cx.listener(Self::on_delete_start),
-                        ));
-                }
-            }
-        }
-        header
+            )
     }
 }

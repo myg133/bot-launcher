@@ -19,7 +19,7 @@
   },
   "defaults": {
     "runtime": {
-      "engine": "fake",
+      "engine": "pi",
       "modelId": null,
       "baseUrl": null,
       "modelTokenEnv": null,

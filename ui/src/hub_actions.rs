@@ -5,6 +5,7 @@ impl Launcher {
         self.group_coordinator = None;
         self.group_members.clear();
         self.hub_bot_model.clear();
+        self.hub_bot_engine.clear();
         self.hub_bot_role = None;
         self.hub_memory_category = "work".into();
         self.hub_memory_scope = "bot".into();
@@ -296,6 +297,47 @@ impl Launcher {
         self.hub_request("DELETE", format!("/api/providers/{id}"), None, cx);
     }
 
+    pub(crate) fn set_default_engine(&mut self, engine: String, cx: &mut Context<Self>) {
+        if engine.trim().is_empty() || engine == "fake" {
+            self.hub_error = Some("请选择可用的本地引擎".into());
+            self.hub_notice = None;
+            cx.notify();
+            return;
+        }
+        let Some(base) = self.snapshot.settings.as_ref().map(|p| p.settings.clone()) else {
+            self.hub_error = Some("设置尚未加载，无法切换默认引擎".into());
+            self.hub_notice = None;
+            cx.notify();
+            return;
+        };
+        let mut value = base;
+        let Some(obj) = value.as_object_mut() else {
+            self.hub_error = Some("设置格式异常".into());
+            self.hub_notice = None;
+            cx.notify();
+            return;
+        };
+        let runtime = obj.entry("runtime").or_insert_with(|| json!({}));
+        let Some(rt) = runtime.as_object_mut() else {
+            self.hub_error = Some("设置格式异常".into());
+            self.hub_notice = None;
+            cx.notify();
+            return;
+        };
+        rt.insert("engine".into(), json!(engine.clone()));
+        self.hub_error = None;
+        self.hub_notice = Some(format!("正在设置默认引擎为 {engine}…"));
+        let _ = self.cmd_tx.send(Command::SaveSettings(value));
+        cx.notify();
+    }
+
+    pub(crate) fn refresh_hub_engines(&mut self, cx: &mut Context<Self>) {
+        self.hub_notice = Some("正在刷新引擎…".into());
+        self.hub_error = None;
+        self.api_request("engines_refresh", "POST", "/api/engines/refresh".into(), None);
+        cx.notify();
+    }
+
     pub(crate) fn on_delete_secret(&mut self, name: String, cx: &mut Context<Self>) {
         self.hub_request("DELETE", format!("/api/secrets/{name}"), None, cx);
     }
@@ -312,6 +354,9 @@ impl Launcher {
             self.hub_agent_scroll.scroll_to_item(0);
         }
         self.api_request("hub", "GET", self.hub_tab.path().to_string(), None);
+        if matches!(self.hub_tab, HubTab::Agent | HubTab::Bots) {
+            self.api_request("hub_engine_capabilities", "GET", "/api/engines".into(), None);
+        }
         if self.hub_tab == HubTab::Bots {
             self.api_request("hub_extra", "GET", "/api/models".into(), None);
             self.api_request("bot_roles", "GET", "/api/bot-roles".into(), None);
@@ -342,6 +387,7 @@ impl Launcher {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.session_menu = None;
         if self.show_tasks {
             self.show_tasks = false;
             TextInput::focus(&self.msg_input, window, cx);
@@ -351,7 +397,6 @@ impl Launcher {
             self.show_hub = false;
             self.renaming = false;
             self.rename_id = None;
-            self.delete_confirm_id = None;
             window.focus(&self._focus_handle, cx);
             self.load_computer_rules();
         }
@@ -364,6 +409,7 @@ impl Launcher {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.session_menu = None;
         if self.show_hub {
             self.show_hub = false;
             self.hub_error = None;
@@ -486,6 +532,9 @@ impl Launcher {
                     if !self.hub_bot_model.is_empty() {
                         role_body.insert("modelId".into(), json!(self.hub_bot_model));
                     }
+                    if !self.hub_bot_engine.is_empty() {
+                        role_body.insert("engine".into(), json!(self.hub_bot_engine));
+                    }
                     self.hub_request(
                         "POST",
                         "/api/bots/from-role".into(),
@@ -504,6 +553,9 @@ impl Launcher {
                 body.insert("systemPrompt".into(), json!(content));
                 if !self.hub_bot_model.is_empty() {
                     body.insert("modelId".into(), json!(self.hub_bot_model));
+                }
+                if !self.hub_bot_engine.is_empty() {
+                    body.insert("engine".into(), json!(self.hub_bot_engine));
                 }
             }
             HubTab::Groups => {

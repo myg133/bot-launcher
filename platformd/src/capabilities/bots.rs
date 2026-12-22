@@ -120,6 +120,12 @@ pub async fn create_bot(pool: &SqlitePool, input: &BotInput) -> Result<BotRow, s
     let skills = input.skills.clone().unwrap_or_default();
     let quick_prompts = input.quick_prompts.clone().unwrap_or_default();
     let archived = input.archived.unwrap_or(false);
+    let engine = input
+        .engine
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
     sqlx::query(
         "INSERT INTO bots(id, name, description, category, system_prompt, model_id, engine, \
          thinking_level, avatar_color, permission_overrides, skills, quick_prompts, builtin, \
@@ -131,7 +137,7 @@ pub async fn create_bot(pool: &SqlitePool, input: &BotInput) -> Result<BotRow, s
     .bind(&category)
     .bind(&system_prompt)
     .bind(&input.model_id)
-    .bind(&input.engine)
+    .bind(&engine)
     .bind(&thinking_level)
     .bind(&avatar_color)
     .bind(serde_json::to_string(&overrides).unwrap_or_else(|_| "{}".into()))
@@ -172,7 +178,12 @@ pub async fn update_bot(
         bot.system_prompt = prompt.clone();
     }
     if let Some(engine) = &input.engine {
-        bot.engine = if engine.is_empty() { None } else { Some(engine.clone()) };
+        let trimmed = engine.trim();
+        bot.engine = if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_string())
+        };
     }
     if let Some(level) = &input.thinking_level {
         bot.thinking_level = level.clone();

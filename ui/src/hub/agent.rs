@@ -1,6 +1,162 @@
 use crate::*;
 
 impl Launcher {
+    pub(crate) fn render_agent_engines(&mut self, cx: &mut Context<Self>) -> Div {
+        let engines = self.engines.clone();
+        let raw_default = self.engine.trim().to_string();
+        let current_default = if raw_default.is_empty() || raw_default == "fake" {
+            None
+        } else {
+            Some(raw_default)
+        };
+        let available_count = engines.iter().filter(|engine| engine.available).count();
+        let default_label = current_default.as_deref().unwrap_or("未设置");
+        let mut section = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .w_full()
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .w_full()
+                    .child(
+                        div().flex_1().min_w(px(0.)).child(agent_section(
+                            "本地引擎（sidecar）",
+                            &format!(
+                                "当前默认: {} · 可用 {} / 共 {} · 与设置页引擎探测一致",
+                                default_label,
+                                available_count,
+                                engines.len()
+                            ),
+                        )),
+                    )
+                    .child(action_button(
+                        "agent-engine-refresh",
+                        "刷新引擎",
+                        ButtonKind::Ghost,
+                        cx.listener(|this, _, _, cx| this.refresh_hub_engines(cx)),
+                    )),
+            );
+        if engines.is_empty() {
+            section = section.child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .whitespace_normal()
+                    .child("尚未读取到引擎能力；点击「刷新引擎」探测本机 pi / omp / mcode 等 CLI。"),
+            );
+            return section;
+        }
+        for engine in engines {
+            let name = engine.name.clone();
+            let is_default = current_default.as_deref() == Some(name.as_str());
+            let mut title_row = div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .w_full()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .truncate()
+                        .text_sm()
+                        .text_color(rgb(TEXT))
+                        .child(short_text(&one_line(&name), 80)),
+                );
+            if is_default {
+                title_row = title_row.child(agent_badge("默认", ACCENT));
+            }
+            title_row = title_row.child(if engine.available {
+                agent_badge("可用", SUCCESS)
+            } else {
+                agent_badge("不可用", DANGER)
+            });
+            let mut meta_parts = Vec::new();
+            if let Some(version) = engine.version.as_deref() {
+                meta_parts.push(format!("version={version}"));
+            }
+            if let Some(parser) = engine.parser.as_deref() {
+                meta_parts.push(format!("parser={parser}"));
+            }
+            if let Some(model_source) = engine.model_source.as_deref() {
+                meta_parts.push(format!("modelSource={model_source}"));
+            }
+            if let Some(source) = engine.source.as_deref() {
+                meta_parts.push(format!("source={source}"));
+            }
+            let mut capabilities = Vec::new();
+            if engine.supports_attachments == Some(true) {
+                capabilities.push("attachments".to_string());
+            }
+            if engine.supports_mcp == Some(true) {
+                capabilities.push("mcp".to_string());
+            }
+            if !capabilities.is_empty() {
+                meta_parts.push(format!("支持: {}", capabilities.join(", ")));
+            }
+            if let Some(executable) = engine.executable.as_deref() {
+                meta_parts.push(format!("executable={executable}"));
+            }
+            let mut card = div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .w_full()
+                .px_3()
+                .py_2()
+                .rounded(dp(6.))
+                .bg(rgb(CARD))
+                .border_1()
+                .border_color(rgb(BORDER))
+                .child(title_row);
+            if !meta_parts.is_empty() {
+                card = card.child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(MUTED))
+                        .whitespace_normal()
+                        .child(short_text(&one_line(&meta_parts.join(" · ")), 220)),
+                );
+            }
+            if !engine.available {
+                card = card.child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(DANGER))
+                        .whitespace_normal()
+                        .child(short_text(
+                            &one_line(
+                                engine
+                                    .unavailable_reason
+                                    .as_deref()
+                                    .unwrap_or("不可用原因未知"),
+                            ),
+                            200,
+                        )),
+                );
+            } else if !is_default {
+                let target = name.clone();
+                card = card.child(div().flex().flex_row().gap_1().child(action_button(
+                    format!("agent-engine-default-{name}"),
+                    "设为默认",
+                    ButtonKind::Ghost,
+                    cx.listener(move |this, _, _, cx| {
+                        this.set_default_engine(target.clone(), cx)
+                    }),
+                )));
+            }
+            section = section.child(card);
+        }
+        section
+    }
+
     pub(crate) fn render_hub_agent(&mut self, cx: &mut Context<Self>) -> Stateful<Div> {
         let mut list = div().flex().flex_col().gap_3().w_full().px_4().py_3();
         if self.show_hub_form {
@@ -43,6 +199,8 @@ impl Launcher {
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_string();
+
+        list = list.child(self.render_agent_engines(cx));
 
         // ── 模型 Provider ──
         let providers = data
@@ -292,7 +450,7 @@ impl Launcher {
             .unwrap_or_default();
         list = list.child(agent_section(
             "外部 Agent Provider（ACP）",
-            "通过 stdio ACP 接入本机 Agent CLI；配置后可由 /api/external-agents 调用。",
+            "独立于上方本地引擎：通过 stdio ACP 接入外部 Agent CLI；配置后可由 /api/external-agents 调用。",
         ));
         if external_agents.is_empty() {
             list = list.child(

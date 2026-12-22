@@ -326,6 +326,7 @@ pub fn parse_engine_capabilities(v: &Value) -> Vec<EngineCapabilityInfo> {
         .map(|items| {
             items
                 .iter()
+                .filter(|item| item.get("name").and_then(Value::as_str) != Some("fake"))
                 .map(|item| EngineCapabilityInfo {
                     name: s(item, "name"),
                     available: bool_or(item, "available", false),

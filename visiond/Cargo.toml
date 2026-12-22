@@ -3,7 +3,7 @@ name = "pibot-visiond"
 version = "0.1.0"
 edition = "2021"
 description = "Optional local ONNX vision worker for Pi Launcher (YOLO/RF-DETR-style output protocol)"
-license = "MIT"
+license-file = "../LICENSE"
 
 [workspace]
 

@@ -39,7 +39,7 @@ fn default_hotkey() -> String {
 }
 
 fn default_engine() -> String {
-    "fake".to_string()
+    "pi".to_string()
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

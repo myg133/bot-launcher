@@ -154,6 +154,11 @@ impl Launcher {
                 .map(|(_, title)| title.clone())
                 .unwrap_or_else(|| id.to_string())
         };
+        let platform_engine = if self.engine.trim().is_empty() || self.engine.trim() == "fake" {
+            "平台默认".to_string()
+        } else {
+            format!("平台默认（{}）", self.engine.trim())
+        };
         for item in items {
             let id = item
                 .get("id")
@@ -204,9 +209,15 @@ impl Launcher {
                                 .join(", ")
                         })
                         .unwrap_or_default();
+                    let engine = text_field("engine");
                     format!(
-                        "{} · 模型: {} · 技能: {}",
+                        "{} · 引擎: {} · 模型: {} · 技能: {}",
                         text_field("description"),
+                        if engine.is_empty() {
+                            platform_engine.clone()
+                        } else {
+                            engine
+                        },
                         if text_field("modelId").is_empty() {
                             "-".into()
                         } else {
