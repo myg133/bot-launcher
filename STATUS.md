@@ -8,6 +8,7 @@
 
 ### 1. 构建与验证结果
 
+- 本轮快捷对话窗口仅增高：`QUICK_WINDOW_W` 保持 `420`，`QUICK_WINDOW_H` 由 `340` 调整为 `500`，消息/审批滚动区随高度扩展；README 同步为 `420×500`。验证：UI 单测 **31 项通过**，release 重建，live UI 经 supervisor 重启（supervisor `504242`、platformd `504254`、sidecar `504267`、新 UI `512074`），`pibot show-quick` 实测窗口 `X=1492 Y=438 WIDTH=420 HEIGHT=500`（1920×1080）并截图确认布局；便携包重建 `dist/PiBot-0.1.0-linux-x64.zip` **15,214,792 bytes**（SHA-256 `ffc523ca...7695ec`），`verify-package.sh` 与 `unzip -t` 通过。
 - 本轮桌宠改为可选持久化开关：
   - 平台配置 `UiSettings.pet_enabled`（JSON `ui.petEnabled`，默认 `true`）加入 `platformd/src/config.rs` 的 serde/校验/SettingsPatch 与 agent settings 路径，`config.example.json` 和便携包模板同步；UI `UiSettings` 解析、`build_settings` 保存和 worker 新命令 `SetPetEnabled`（GET/PUT `/api/settings` 仅切换该字段，`Event::PetSaved` 处理成功/失败，不清空设置页未保存内容）；`pet_user_override` 防止保存完成前的旧快照回滚刚切换的开关。
   - `pibot-launcher` 内置桌宠管理器新增 `PetControl::SetEnabled(bool)`：启动先用设置同步决定是否创建窗口；关闭时移除默认和全部自定义 `pibot-pet` 窗口但保留 UI 进程、快照轮询与快捷/完整窗能力，重新开启后重建默认桌宠和当前活动自定义 Bot 桌宠；无桌宠时快捷气泡锚定右下角默认桌宠位置（420×340 在 1280×800 下实测 `X=852 Y=318`）。

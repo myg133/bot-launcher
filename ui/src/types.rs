@@ -16,7 +16,7 @@ pub(crate) struct SessionContextMenu {
 pub(crate) const DEFAULT_FULL_WINDOW_W: f32 = 680.0;
 pub(crate) const DEFAULT_FULL_WINDOW_H: f32 = 460.0;
 pub(crate) const QUICK_WINDOW_W: f32 = 420.0;
-pub(crate) const QUICK_WINDOW_H: f32 = 340.0;
+pub(crate) const QUICK_WINDOW_H: f32 = 500.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WindowMode {
