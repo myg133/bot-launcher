@@ -241,9 +241,73 @@ fn virtual_key(name: &str) -> Option<u32> {
     }
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn xfce_accelerator(raw: &str) -> Option<String> {
+    let mut output = String::new();
+    let mut key = None;
+    for part in raw.split('+').map(str::trim).filter(|part| !part.is_empty()) {
+        match part.to_ascii_lowercase().as_str() {
+            "$mod" | "mod" | "super" | "win" | "windows" => output.push_str("<Super>"),
+            "shift" => output.push_str("<Shift>"),
+            "ctrl" | "control" => output.push_str("<Primary>"),
+            "alt" => output.push_str("<Alt>"),
+            other => key = xfce_key(other),
+        }
+    }
+    output.push_str(&key?);
+    Some(output)
+}
+
+fn xfce_key(name: &str) -> Option<String> {
+    let name = name.trim();
+    let lower = name.to_ascii_lowercase();
+    if lower.len() == 1 && lower.as_bytes()[0].is_ascii_alphanumeric() {
+        return Some(lower);
+    }
+    let key = match lower.as_str() {
+        "space" => "space",
+        "enter" | "return" => "Return",
+        "tab" => "Tab",
+        "escape" | "esc" => "Escape",
+        "delete" => "Delete",
+        "backspace" => "BackSpace",
+        "f1" => "F1",
+        "f2" => "F2",
+        "f3" => "F3",
+        "f4" => "F4",
+        "f5" => "F5",
+        "f6" => "F6",
+        "f7" => "F7",
+        "f8" => "F8",
+        "f9" => "F9",
+        "f10" => "F10",
+        "f11" => "F11",
+        "f12" => "F12",
+        _ => return None,
+    };
+    Some(key.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn builds_xfce_accelerators_from_hotkey() {
+        assert_eq!(
+            xfce_accelerator("$mod+Shift+p").as_deref(),
+            Some("<Super><Shift>p")
+        );
+        assert_eq!(
+            xfce_accelerator("$mod+Shift+space").as_deref(),
+            Some("<Super><Shift>space")
+        );
+        assert_eq!(
+            xfce_accelerator("Ctrl+Alt+F5").as_deref(),
+            Some("<Primary><Alt>F5")
+        );
+        assert_eq!(xfce_accelerator("nonsense"), None);
+    }
 
     #[test]
     fn parses_default_hotkey_with_mod_and_shift() {

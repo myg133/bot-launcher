@@ -150,6 +150,7 @@ impl Launcher {
             quick_activation_armed: false,
             quick_window_active: false,
             quick_activation_epoch: 0,
+            quick_attention_key: String::new(),
             quick_shown_at: std::time::Instant::now(),
             show_hub: false,
             show_hub_form: false,
@@ -553,6 +554,9 @@ impl Launcher {
                 )
             })
             .unwrap_or_default();
+        let (attention, attention_key) = quick_attention(&snapshot);
+        let attention_changed = attention_key != self.quick_attention_key;
+        self.quick_attention_key = attention_key;
         let should_scroll = scroll_key != self.scroll_key;
         self.scroll_key = scroll_key;
         self.vision_payload = snapshot.vision.clone();
@@ -560,7 +564,13 @@ impl Launcher {
         self.snapshot = snapshot;
         if should_scroll {
             self.messages_scroll.scroll_to_bottom();
-            self.quick_scroll.scroll_to_bottom();
+        }
+        if self.quick_mode {
+            if attention && attention_changed {
+                self.quick_scroll.scroll_to_top_of_item(0);
+            } else if !attention && (should_scroll || attention_changed) {
+                self.quick_scroll.scroll_to_bottom();
+            }
         }
     }
 
@@ -778,7 +788,11 @@ impl Launcher {
         self.pending_focus_input = true;
         self.configure_message_input(true, cx);
         self.begin_quick_activation_grace(cx);
-        self.quick_scroll.scroll_to_bottom();
+        if quick_attention(&self.snapshot).0 {
+            self.quick_scroll.scroll_to_top_of_item(0);
+        } else {
+            self.quick_scroll.scroll_to_bottom();
+        }
     }
 
     pub(crate) fn switch_to_full(&mut self, cx: &mut Context<Self>) {
@@ -875,4 +889,47 @@ impl Launcher {
             body,
         });
     }
+}
+
+fn quick_attention(snapshot: &Snapshot) -> (bool, String) {
+    let approvals = snapshot
+        .pending_approvals
+        .iter()
+        .map(|approval| approval.id.as_str())
+        .collect::<Vec<_>>()
+        .join(",");
+    let mut attention = !snapshot.pending_approvals.is_empty();
+    let mut prompt_ids = Vec::new();
+    if let Some(run) = snapshot
+        .detail
+        .as_ref()
+        .and_then(|detail| detail.latest_run.as_ref())
+        .filter(|run| model::run_is_active(run))
+    {
+        if let Some(question) = run.user_question.as_ref() {
+            attention = true;
+            prompt_ids.push(
+                question
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .unwrap_or("question")
+                    .to_string(),
+            );
+        }
+        if let Some(confirmation) = run.computer_confirmation.as_ref() {
+            attention = true;
+            prompt_ids.push(
+                confirmation
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .unwrap_or("computer")
+                    .to_string(),
+            );
+        }
+        if run.computer_paused || run.computer_activity_state.is_some() {
+            attention = true;
+            prompt_ids.push("computer-state".to_string());
+        }
+    }
+    (attention, format!("{approvals}|{}", prompt_ids.join(",")))
 }

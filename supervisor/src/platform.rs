@@ -410,3 +410,138 @@ pub fn uninstall_autostart() -> Result<Option<String>, String> {
 fn wide(value: &str) -> Vec<u16> {
     value.encode_utf16().chain(std::iter::once(0)).collect()
 }
+
+#[cfg(target_os = "linux")]
+fn xfce_desktop() -> bool {
+    ["XDG_CURRENT_DESKTOP", "DESKTOP_SESSION"]
+        .iter()
+        .any(|key| {
+            std::env::var(key)
+                .map(|value| value.to_ascii_lowercase().contains("xfce"))
+                .unwrap_or(false)
+        })
+}
+
+#[cfg(target_os = "linux")]
+fn xfce_value(channel: &str, property: &str) -> Option<String> {
+    let output = Command::new("xfconf-query")
+        .args(["-c", channel, "-p", property])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+#[cfg(target_os = "linux")]
+fn xfce_quote(value: &str) -> String {
+    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+#[cfg(target_os = "linux")]
+pub fn ensure_xfce_integration(
+    exe: &Path,
+    config_path: &Path,
+    hotkey: &str,
+) -> Option<String> {
+    if !xfce_desktop() || std::env::var_os("DISPLAY").is_none() {
+        return None;
+    }
+    let accelerator = crate::config::xfce_accelerator(hotkey)?;
+    let property = format!("/commands/custom/{accelerator}");
+    let command = format!(
+        "{} toggle-quick --config {}",
+        xfce_quote(&exe.to_string_lossy()),
+        xfce_quote(&config_path.to_string_lossy())
+    );
+    let current = xfce_value("xfce4-keyboard-shortcuts", &property);
+    if current.as_deref() == Some(command.as_str()) {
+        return Some(accelerator);
+    }
+    let mut setter = Command::new("xfconf-query");
+    setter.args(["-c", "xfce4-keyboard-shortcuts", "-p", &property]);
+    if current.is_some() {
+        setter.arg("-s").arg(&command);
+    } else {
+        setter.args(["-n", "-t", "string", "-s"]).arg(&command);
+    }
+    setter
+        .status()
+        .ok()
+        .is_some_and(|status| status.success())
+        .then_some(accelerator)
+}
+
+#[cfg(target_os = "linux")]
+pub fn remove_xfce_integration(
+    exe: &Path,
+    config_path: &Path,
+    hotkey: &str,
+) -> bool {
+    if !xfce_desktop() || std::env::var_os("DISPLAY").is_none() {
+        return false;
+    }
+    let Some(accelerator) = crate::config::xfce_accelerator(hotkey) else {
+        return false;
+    };
+    let property = format!("/commands/custom/{accelerator}");
+    let command = format!(
+        "{} toggle-quick --config {}",
+        xfce_quote(&exe.to_string_lossy()),
+        xfce_quote(&config_path.to_string_lossy())
+    );
+    if xfce_value("xfce4-keyboard-shortcuts", &property).as_deref() != Some(command.as_str()) {
+        return false;
+    }
+    Command::new("xfconf-query")
+        .args(["-c", "xfce4-keyboard-shortcuts", "-p", &property, "-r"])
+        .status()
+        .ok()
+        .is_some_and(|status| status.success())
+}
+
+#[cfg(target_os = "linux")]
+pub fn ensure_xfce_compositing() -> bool {
+    if !xfce_desktop() || std::env::var_os("DISPLAY").is_none() {
+        return false;
+    }
+    let current = xfce_value("xfwm4", "/general/use_compositing");
+    if current.as_deref() == Some("true") {
+        return false;
+    }
+    let mut setter = Command::new("xfconf-query");
+    setter.args(["-c", "xfwm4", "-p", "/general/use_compositing"]);
+    if current.is_some() {
+        setter.args(["-s", "true"]);
+    } else {
+        setter.args(["-n", "-t", "bool", "-s", "true"]);
+    }
+    setter
+        .status()
+        .ok()
+        .is_some_and(|status| status.success())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn ensure_xfce_integration(
+    _exe: &Path,
+    _config_path: &Path,
+    _hotkey: &str,
+) -> Option<String> {
+    None
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn remove_xfce_integration(
+    _exe: &Path,
+    _config_path: &Path,
+    _hotkey: &str,
+) -> bool {
+    false
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn ensure_xfce_compositing() -> bool {
+    false
+}

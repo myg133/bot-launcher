@@ -114,6 +114,7 @@ struct Launcher {
     quick_activation_armed: bool,
     quick_window_active: bool,
     quick_activation_epoch: u64,
+    quick_attention_key: String,
     quick_shown_at: std::time::Instant,
     show_hub: bool,
     show_hub_form: bool,

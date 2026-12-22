@@ -28,6 +28,16 @@ fn run_supervisor(layout: &Layout) -> Result<(), String> {
     let supervisor_pid_path = layout.pid_file("supervisor");
     platform::write_pid(&supervisor_pid_path, std::process::id())?;
     service::log_line(layout, "supervisor 已启动");
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(accelerator) =
+            platform::ensure_xfce_integration(&exe, &layout.config_path, &layout.hotkey)
+        {
+            service::log_line(layout, &format!("XFCE 快捷键: {accelerator}"));
+        }
+    }
+    if platform::ensure_xfce_compositing() {
+        service::log_line(layout, "已启用 XFCE 合成器（桌宠透明背景）");
+    }
     #[cfg(windows)]
     windows::spawn_tray(layout.clone());
     let mut platformd_child: Option<Child> = None;
@@ -190,15 +200,37 @@ fn main() {
         }
         "install" => std::env::current_exe()
             .map_err(|error| format!("无法定位当前可执行文件: {error}"))
-            .and_then(|exe| platform::install_autostart(&exe))
-            .map(|path| println!("autostart: {path}")),
-        "uninstall" => platform::uninstall_autostart().map(|path| {
-            if let Some(path) = path {
-                println!("removed autostart: {path}");
-            } else {
-                println!("autostart not installed");
+            .and_then(|exe| {
+                let path = platform::install_autostart(&exe)?;
+                println!("autostart: {path}");
+                if let Some(accelerator) =
+                    platform::ensure_xfce_integration(&exe, &layout.config_path, &layout.hotkey)
+                {
+                    println!("xfce shortcut: {accelerator}");
+                }
+                if platform::ensure_xfce_compositing() {
+                    println!("xfce compositing: enabled");
+                }
+                Ok(())
+            }),
+        "uninstall" => {
+            if let Ok(exe) = std::env::current_exe() {
+                if platform::remove_xfce_integration(
+                    &exe,
+                    &layout.config_path,
+                    &layout.hotkey,
+                ) {
+                    println!("removed xfce shortcut");
+                }
             }
-        }),
+            platform::uninstall_autostart().map(|path| {
+                if let Some(path) = path {
+                    println!("removed autostart: {path}");
+                } else {
+                    println!("autostart not installed");
+                }
+            })
+        }
         other => Err(format!("未知命令 {other}\n{HELP}")),
     };
     if let Err(error) = result {

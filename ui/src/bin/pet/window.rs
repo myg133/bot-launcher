@@ -49,6 +49,144 @@ pub(crate) fn control_launcher(action: &str, session_id: Option<&str>) {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn xfce_desktop() -> bool {
+    ["XDG_CURRENT_DESKTOP", "DESKTOP_SESSION"]
+        .iter()
+        .any(|key| {
+            std::env::var(key)
+                .map(|value| value.to_ascii_lowercase().contains("xfce"))
+                .unwrap_or(false)
+        })
+}
+
+pub(crate) fn prepare_xfce_desktop() {
+    #[cfg(target_os = "linux")]
+    {
+        if !xfce_desktop() || std::env::var_os("DISPLAY").is_none() {
+            return;
+        }
+        let mut query = Command::new("xfconf-query");
+        query.args(["-c", "xfwm4", "-p", "/general/use_compositing"]);
+        let current = query.output().ok();
+        let already_enabled = current
+            .as_ref()
+            .map(|output| {
+                output.status.success()
+                    && String::from_utf8_lossy(&output.stdout).trim() == "true"
+            })
+            .unwrap_or(false);
+        if already_enabled {
+            return;
+        }
+        let mut setter = Command::new("xfconf-query");
+        setter.args(["-c", "xfwm4", "-p", "/general/use_compositing"]);
+        if current
+            .as_ref()
+            .map(|output| output.status.success())
+            .unwrap_or(false)
+        {
+            setter.args(["-s", "true"]);
+        } else {
+            setter.args(["-n", "-t", "bool", "-s", "true"]);
+        }
+        if setter
+            .status()
+            .ok()
+            .is_some_and(|status| status.success())
+        {
+            std::thread::sleep(Duration::from_millis(900));
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+static XFCE_PET_WINDOWS: std::sync::LazyLock<std::sync::Mutex<HashSet<String>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(HashSet::new()));
+
+pub(crate) fn register_xfce_pet_window(
+    target: (f32, f32),
+    screen: (f32, f32, f32, f32),
+) {
+    #[cfg(target_os = "linux")]
+    {
+        if !xfce_desktop() || std::env::var_os("DISPLAY").is_none() {
+            return;
+        }
+        let pid = std::process::id().to_string();
+        let _ = std::thread::Builder::new()
+            .name("pibot-pet-wm".into())
+            .spawn(move || {
+                let mut chosen = None;
+                for _ in 0..30 {
+                    let Ok(output) = Command::new("xdotool")
+                        .args(["search", "--onlyvisible", "--pid", &pid, "--class", "^pibot-pet$"])
+                        .output()
+                    else {
+                        return;
+                    };
+                    let candidates: Vec<String> = String::from_utf8_lossy(&output.stdout)
+                        .lines()
+                        .map(str::trim)
+                        .filter(|line| !line.is_empty())
+                        .map(str::to_string)
+                        .collect();
+                    let mut seen = XFCE_PET_WINDOWS
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner());
+                    if let Some(id) = candidates.into_iter().find(|id| !seen.contains(id)) {
+                        seen.insert(id.clone());
+                        chosen = Some(id);
+                        break;
+                    }
+                    drop(seen);
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                let Some(id) = chosen else {
+                    return;
+                };
+                for property in ["ABOVE", "STICKY", "SKIP_TASKBAR", "SKIP_PAGER"] {
+                    let _ = Command::new("xdotool")
+                        .args(["windowstate", "--add", property, &id])
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .status();
+                }
+                let geometry = Command::new("xdotool")
+                    .arg("getdisplaygeometry")
+                    .output()
+                    .ok()
+                    .map(|output| String::from_utf8_lossy(&output.stdout).to_string())
+                    .unwrap_or_default();
+                let mut values = geometry
+                    .split_whitespace()
+                    .filter_map(|part| part.parse::<f32>().ok());
+                let physical_w = values.next().unwrap_or(0.0);
+                let physical_h = values.next().unwrap_or(0.0);
+                let scale_x = if screen.2 > 0.0 { physical_w / screen.2 } else { 1.0 };
+                let scale_y = if screen.3 > 0.0 { physical_h / screen.3 } else { 1.0 };
+                let x = (target.0 * scale_x).round() as i32;
+                let y = (target.1 * scale_y).round() as i32;
+                let _ = Command::new("xdotool")
+                    .args([
+                        "windowmove",
+                        &id,
+                        &x.to_string(),
+                        &y.to_string(),
+                    ])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
+            });
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (target, screen);
+    }
+}
+
 fn primary_screen_bounds(cx: &App) -> (f32, f32, f32, f32) {
     if let Some(display) = cx.primary_display() {
         let bounds = display.visible_bounds();
@@ -128,6 +266,7 @@ fn close_pet_window(handle: Option<WindowHandle<PetView>>, cx: &mut AsyncApp) {
 }
 
 pub(crate) fn run_pet_app() {
+    prepare_xfce_desktop();
     application().run(|cx: &mut App| {
         let (events_tx, events_rx) = mpsc::channel();
         spawn_poller(events_tx.clone());
@@ -156,6 +295,7 @@ pub(crate) fn run_pet_app() {
                     None
                 }
             };
+            register_xfce_pet_window(default_position, screen);
             let mut tracked: BTreeMap<String, TrackedPet> = BTreeMap::new();
             let mut dismissed_signatures: HashMap<String, String> = HashMap::new();
             let mut dirty = true;
@@ -353,6 +493,7 @@ pub(crate) fn run_pet_app() {
                     .collect();
                 for (bot_id, info, slot) in pending_open {
                     let (x, y) = custom_pet_position(screen, anchor, slot);
+                    let target = (x, y);
                     let events = events_tx.clone();
                     let opening = cx.open_window(pet_window_options(x, y), move |_, cx| {
                         cx.new(|cx| PetView::new(info.clone(), false, events.clone(), cx))
@@ -363,6 +504,7 @@ pub(crate) fn run_pet_app() {
                                 entry.window = Some(handle);
                                 apply_view_info(handle, entry.info.clone(), cx);
                             }
+                            register_xfce_pet_window(target, screen);
                         }
                         Err(error) => {
                             eprintln!("pibot-pet: 无法创建 {bot_id} 的桌宠窗口: {error:#}");
