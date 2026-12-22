@@ -39,6 +39,18 @@ pub struct ToolDef {
     pub mutating: bool,
 }
 
+#[derive(Clone, Debug)]
+pub struct WorkRoot {
+    pub path: PathBuf,
+    pub read_only: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WorkPathAccess {
+    Read,
+    Write,
+}
+
 pub struct ToolContext {
     pub pool: SqlitePool,
     pub data_dir: PathBuf,
@@ -52,7 +64,7 @@ pub struct ToolContext {
     pub background: Arc<background::BackgroundManager>,
     pub sandbox: SandboxConfig,
     pub app: Option<crate::AppState>,
-    pub extra_workdirs: Vec<PathBuf>,
+    pub extra_workdirs: Vec<WorkRoot>,
 }
 
 pub fn tool_error(code: &str, message: impl Into<String>, retryable: bool) -> Error {
@@ -267,37 +279,128 @@ pub(crate) fn db_err(error: sqlx::Error) -> Error {
     tool_error("DATABASE_ERROR", format!("本地数据操作失败: {error}"), false)
 }
 
-pub(crate) fn resolve_work_path(ctx: &ToolContext, raw: Option<&str>) -> Result<PathBuf, Error> {
+fn canonicalize_work_candidate(candidate: &Path) -> Result<PathBuf, Error> {
+    let mut current = candidate.to_path_buf();
+    let mut tail: Vec<std::ffi::OsString> = Vec::new();
+    loop {
+        match std::fs::symlink_metadata(&current) {
+            Ok(_) => {
+                let resolved = std::fs::canonicalize(&current).map_err(|error| {
+                    tool_error(
+                        "PATH_RESOLUTION_FAILED",
+                        format!("无法解析路径 {}: {error}", current.display()),
+                        false,
+                    )
+                })?;
+                let mut complete = resolved;
+                for part in tail.iter().rev() {
+                    complete.push(part);
+                }
+                return Ok(complete);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let Some(name) = current.file_name() else {
+                    return Err(tool_error(
+                        "PATH_OUTSIDE_ROOT",
+                        "路径不能越出会话工作目录",
+                        true,
+                    ));
+                };
+                tail.push(name.to_os_string());
+                if !current.pop() {
+                    return Err(tool_error(
+                        "PATH_OUTSIDE_ROOT",
+                        "路径不能越出会话工作目录",
+                        true,
+                    ));
+                }
+            }
+            Err(error) => {
+                return Err(tool_error(
+                    "PATH_RESOLUTION_FAILED",
+                    format!("无法检查路径 {}: {error}", current.display()),
+                    false,
+                ));
+            }
+        }
+    }
+}
+
+pub(crate) fn resolve_work_path(
+    ctx: &ToolContext,
+    raw: Option<&str>,
+    access: WorkPathAccess,
+) -> Result<PathBuf, Error> {
     let raw = raw.unwrap_or(".");
     let path = Path::new(raw);
-    if path.is_absolute() {
-        let normalized = path
+    if path
+        .components()
+        .any(|component| matches!(component, Component::ParentDir))
+    {
+        return Err(tool_error(
+            "PATH_OUTSIDE_ROOT",
+            "路径不能越出会话工作目录",
+            true,
+        ));
+    }
+    if !path.is_absolute()
+        && path
             .components()
-            .collect::<PathBuf>();
-        let inside = normalized.starts_with(&ctx.workdir)
-            || ctx
-                .extra_workdirs
-                .iter()
-                .any(|root| normalized.starts_with(root));
-        if inside {
-            return Ok(normalized);
+            .any(|component| matches!(component, Component::RootDir | Component::Prefix(_)))
+    {
+        return Err(tool_error(
+            "PATH_OUTSIDE_ROOT",
+            "路径不能越出会话工作目录",
+            true,
+        ));
+    }
+    let candidate = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        ctx.workdir.join(path)
+    };
+    let resolved = canonicalize_work_candidate(&candidate)?;
+    let workdir_root = std::fs::canonicalize(&ctx.workdir).unwrap_or_else(|_| ctx.workdir.clone());
+    if resolved == workdir_root || resolved.starts_with(&workdir_root) {
+        return Ok(resolved);
+    }
+    let mut chosen: Option<(&WorkRoot, PathBuf, usize)> = None;
+    for root in &ctx.extra_workdirs {
+        let root_path = std::fs::canonicalize(&root.path).unwrap_or_else(|_| root.path.clone());
+        if resolved == root_path || resolved.starts_with(&root_path) {
+            let depth = root_path.components().count();
+            if chosen
+                .as_ref()
+                .map(|(_, _, current)| depth > *current)
+                .unwrap_or(true)
+            {
+                chosen = Some((root, root_path, depth));
+            }
         }
+    }
+    let Some((root, root_path, _)) = chosen else {
         return Err(tool_error(
             "PATH_OUTSIDE_ROOT",
             "绝对路径必须位于会话工作目录或已授权工作位置内",
             true,
         ));
+    };
+    if access == WorkPathAccess::Write && root.read_only {
+        return Err(tool_error(
+            "PATH_READ_ONLY",
+            format!("工作位置为只读，不能写入: {}", root_path.display()),
+            false,
+        ));
     }
-    for component in path.components() {
-        if matches!(component, Component::ParentDir | Component::RootDir | Component::Prefix(_)) {
-            return Err(tool_error(
-                "PATH_OUTSIDE_ROOT",
-                "路径不能越出会话工作目录",
-                true,
-            ));
-        }
-    }
-    Ok(ctx.workdir.join(path))
+    Ok(resolved)
+}
+
+pub(crate) fn resolve_work_read_path(ctx: &ToolContext, raw: Option<&str>) -> Result<PathBuf, Error> {
+    resolve_work_path(ctx, raw, WorkPathAccess::Read)
+}
+
+pub(crate) fn resolve_work_write_path(ctx: &ToolContext, raw: Option<&str>) -> Result<PathBuf, Error> {
+    resolve_work_path(ctx, raw, WorkPathAccess::Write)
 }
 
 async fn capture_desktop_screenshot(
@@ -307,7 +410,7 @@ async fn capture_desktop_screenshot(
 ) -> Result<(Value, std::path::PathBuf), Error> {
     let default_name = format!("{prefix}-{}.png", Utc::now().timestamp_millis());
     let raw = string_arg(args, "path").unwrap_or(&default_name);
-    let path = resolve_work_path(ctx, Some(raw))?;
+    let path = resolve_work_write_path(ctx, Some(raw))?;
     let region = match args.get("region") {
         None | Some(Value::Null) => None,
         Some(Value::Object(map)) => {

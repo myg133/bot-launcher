@@ -30,7 +30,7 @@ pub(super) async fn execute(
         "code_symbols" => {
             reject(&["path", "query"])?;
             let only = match crate::tools::string_arg(args, "path") {
-                Some(path) => Some(resolve_ctx_path(ctx, path)?),
+                Some(path) => Some(resolve_ctx_read_path(ctx, path)?),
                 None => None,
             };
             let mut symbols = scan_code_symbols(&ctx.workdir, only.as_deref());
@@ -44,7 +44,7 @@ pub(super) async fn execute(
             reject(&["path"])?;
             let raw = crate::tools::string_arg(args, "path")
                 .ok_or_else(|| tool_string_error("INVALID_TOOL_ARGS", "缺少 path"))?;
-            let path = resolve_ctx_path(ctx, raw)?;
+            let path = resolve_ctx_read_path(ctx, raw)?;
             if !path.exists() {
                 return Err(tool_string_error("FILE_NOT_FOUND", "文件不存在"));
             }
@@ -85,12 +85,16 @@ pub(super) async fn execute(
                     }
                     let Ok(entries) = std::fs::read_dir(&dir) else { continue };
                     for entry in entries.flatten() {
+                        let Ok(file_type) = entry.file_type() else { continue };
+                        if file_type.is_symlink() {
+                            continue;
+                        }
                         let path = entry.path();
                         let name = entry.file_name().to_string_lossy().to_string();
                         if matches!(name.as_str(), ".git" | "target" | "node_modules" | ".cache") {
                             continue;
                         }
-                        if path.is_dir() {
+                        if file_type.is_dir() {
                             stack.push(path);
                         } else if path.to_str().map(|p| code_language(p).is_some()).unwrap_or(false) {
                             if let Ok(text) = std::fs::read_to_string(&path) {
@@ -165,7 +169,7 @@ pub(super) async fn execute(
                 .ok_or_else(|| tool_string_error("INVALID_TOOL_ARGS", "缺少 selector"))?;
             let raw = crate::tools::string_arg(args, "path")
                 .ok_or_else(|| tool_string_error("INVALID_TOOL_ARGS", "缺少 path"))?;
-            let path = resolve_ctx_path(ctx, raw)?;
+            let path = resolve_ctx_read_path(ctx, raw)?;
             if !path.exists() {
                 return Err(tool_string_error("FILE_NOT_FOUND", "上传文件不存在"));
             }
@@ -200,10 +204,9 @@ pub(super) async fn execute(
                 .next()
                 .unwrap_or("download.bin")
                 .replace(['/', '\\'], "_");
-            let path = match crate::tools::string_arg(args, "path") {
-                Some(raw) => resolve_ctx_path(ctx, raw)?,
-                None => ctx.workdir.join(format!("download-{filename}")),
-            };
+            let default_name = format!("download-{filename}");
+            let raw = crate::tools::string_arg(args, "path").unwrap_or(&default_name);
+            let path = resolve_ctx_write_path(ctx, raw)?;
             check_folder_lock(ctx, &path).await?;
             if let Some(parent) = path.parent() {
                 let _ = tokio::fs::create_dir_all(parent).await;

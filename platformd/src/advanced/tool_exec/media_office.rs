@@ -14,19 +14,33 @@ pub(super) async fn execute(
             reject(&["path", "outputPath", "values"])?;
             let raw = crate::tools::string_arg(args, "path")
                 .ok_or_else(|| tool_string_error("INVALID_TOOL_ARGS", "缺少 path"))?;
-            let path = resolve_ctx_path(ctx, raw)?;
+            let path = resolve_ctx_read_path(ctx, raw)?;
             let values = args
                 .get("values")
                 .and_then(Value::as_object)
                 .ok_or_else(|| tool_string_error("INVALID_TOOL_ARGS", "缺少 values 对象"))?;
-            let output = match crate::tools::string_arg(args, "outputPath") {
-                Some(raw) => Some(resolve_ctx_path(ctx, raw)?),
-                None => None,
+            let output = match crate::tools::string_arg(args, "outputPath").filter(|value| !value.trim().is_empty()) {
+                Some(raw) => resolve_ctx_write_path(ctx, raw)?,
+                None => {
+                    let stem = path
+                        .file_stem()
+                        .map(|value| value.to_string_lossy().to_string())
+                        .unwrap_or_else(|| "document".into());
+                    let ext = path
+                        .extension()
+                        .map(|value| value.to_string_lossy().to_string())
+                        .unwrap_or_default();
+                    let name = if ext.is_empty() {
+                        format!("{stem}-filled")
+                    } else {
+                        format!("{stem}-filled.{ext}")
+                    };
+                    let default_output = path.with_file_name(name);
+                    resolve_ctx_write_path(ctx, &default_output.to_string_lossy())?
+                }
             };
-            if let Some(output) = &output {
-                check_folder_lock(ctx, output).await?;
-            }
-            crate::office::apply_template(&path, values, output.as_deref())
+            check_folder_lock(ctx, &output).await?;
+            crate::office::apply_template(&path, values, Some(&output))
                 .await
                 .map_err(|e| tool_string_error("OFFICE_TEMPLATE_FAILED", e.message))
         }
@@ -34,7 +48,7 @@ pub(super) async fn execute(
             reject(&["path"])?;
             let raw = crate::tools::string_arg(args, "path")
                 .ok_or_else(|| tool_string_error("INVALID_TOOL_ARGS", "缺少 path"))?;
-            let path = resolve_ctx_path(ctx, raw)?;
+            let path = resolve_ctx_read_path(ctx, raw)?;
             crate::office::render_check(&path)
                 .await
                 .map_err(|e| tool_string_error("OFFICE_RENDER_CHECK_FAILED", e.message))
@@ -43,15 +57,16 @@ pub(super) async fn execute(
             reject(&["path", "outputPath"])?;
             let raw = crate::tools::string_arg(args, "path")
                 .ok_or_else(|| tool_string_error("INVALID_TOOL_ARGS", "缺少 path"))?;
-            let path = resolve_ctx_path(ctx, raw)?;
-            let output = match crate::tools::string_arg(args, "outputPath") {
-                Some(raw) => Some(resolve_ctx_path(ctx, raw)?),
-                None => None,
+            let path = resolve_ctx_read_path(ctx, raw)?;
+            let output = match crate::tools::string_arg(args, "outputPath").filter(|value| !value.trim().is_empty()) {
+                Some(raw) => resolve_ctx_write_path(ctx, raw)?,
+                None => {
+                    let default_output = path.with_extension("pdf");
+                    resolve_ctx_write_path(ctx, &default_output.to_string_lossy())?
+                }
             };
-            if let Some(output) = &output {
-                check_folder_lock(ctx, output).await?;
-            }
-            crate::office::to_pdf(&path, output.as_deref())
+            check_folder_lock(ctx, &output).await?;
+            crate::office::to_pdf(&path, Some(&output))
                 .await
                 .map_err(|e| tool_string_error("OFFICE_PDF_FAILED", e.message))
         }
@@ -123,7 +138,7 @@ pub(super) async fn execute(
             reject(&["path", "name", "mime"])?;
             let raw = crate::tools::string_arg(args, "path")
                 .ok_or_else(|| tool_string_error("INVALID_TOOL_ARGS", "缺少 path"))?;
-            let path = resolve_ctx_path(ctx, raw)?;
+            let path = resolve_ctx_read_path(ctx, raw)?;
             let bytes = tokio::fs::read(&path)
                 .await
                 .map_err(|e| tool_string_error("FILE_READ_FAILED", format!("读取附件失败: {e}")))?;

@@ -135,7 +135,7 @@ pub(super) async fn execute(
             let raw = string_arg(args, "path")
                 .filter(|value| !value.trim().is_empty())
                 .ok_or_else(|| tool_error("INVALID_TOOL_ARGS", "缺少 path", true))?;
-            let path = resolve_work_path(ctx, Some(raw))?;
+            let path = resolve_work_read_path(ctx, Some(raw))?;
             validate_open_file_target(&path)?;
             crate::computer::open_file(&path)
                 .await

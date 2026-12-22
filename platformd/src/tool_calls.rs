@@ -570,6 +570,9 @@ async fn handle_tool_call(
         ));
         return serde_json::to_value(response).map_err(|_| AppError::internal());
     }
+    let workdir = tokio::fs::canonicalize(&workdir)
+        .await
+        .unwrap_or(workdir);
     let ctx = tools::ToolContext {
         pool: state.inner.pool.clone(),
         data_dir: state.inner.cfg.data_dir.clone(),
@@ -583,7 +586,7 @@ async fn handle_tool_call(
         background: state.inner.background.clone(),
         sandbox: settings.sandbox.clone(),
         app: Some(state.clone()),
-        extra_workdirs: advanced::work_location_paths(&state.inner.pool, &run.session_id).await,
+        extra_workdirs: advanced::work_location_roots(&state.inner.pool, &run.session_id).await,
     };
     match tools::execute_tool(def, &call.args, &notes_dir, &ctx).await {
         Ok(value) => {

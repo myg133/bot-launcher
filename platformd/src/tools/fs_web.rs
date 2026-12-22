@@ -90,7 +90,7 @@ pub(super) async fn execute(
             reject_unknown_args(obj, &["path", "start_line", "end_line"])?;
             let raw = string_arg(args, "path")
                 .ok_or_else(|| tool_error("INVALID_TOOL_ARGS", "缺少 path", true))?;
-            let path = resolve_work_path(ctx, Some(raw))?;
+            let path = resolve_work_read_path(ctx, Some(raw))?;
             let metadata = tokio::fs::metadata(&path)
                 .await
                 .map_err(|e| tool_error("FILE_NOT_FOUND", format!("无法读取文件: {e}"), true))?;
@@ -129,7 +129,7 @@ pub(super) async fn execute(
                 .ok_or_else(|| tool_error("INVALID_TOOL_ARGS", "缺少 path", true))?;
             let content = string_arg(args, "content")
                 .ok_or_else(|| tool_error("INVALID_TOOL_ARGS", "缺少 content", true))?;
-            let path = resolve_work_path(ctx, Some(raw))?;
+            let path = resolve_work_write_path(ctx, Some(raw))?;
             crate::advanced::check_folder_lock(ctx, &path).await?;
             if let Some(parent) = path.parent() {
                 tokio::fs::create_dir_all(parent).await.map_err(|e| {
@@ -151,7 +151,7 @@ pub(super) async fn execute(
             let new_text = string_arg(args, "new_text")
                 .ok_or_else(|| tool_error("INVALID_TOOL_ARGS", "缺少 new_text", true))?;
             let replace_all = bool_arg(args, "replace_all").unwrap_or(false);
-            let path = resolve_work_path(ctx, Some(raw))?;
+            let path = resolve_work_write_path(ctx, Some(raw))?;
             crate::advanced::check_folder_lock(ctx, &path).await?;
             let content = tokio::fs::read_to_string(&path)
                 .await
@@ -180,7 +180,7 @@ pub(super) async fn execute(
         "list_dir" => {
             reject_unknown_args(obj, &["path"])?;
             let raw = string_arg(args, "path").unwrap_or(".");
-            let path = resolve_work_path(ctx, Some(raw))?;
+            let path = resolve_work_read_path(ctx, Some(raw))?;
             let mut dir = tokio::fs::read_dir(&path)
                 .await
                 .map_err(|e| tool_error("DIR_READ_FAILED", format!("读取目录失败: {e}"), true))?;
@@ -205,7 +205,7 @@ pub(super) async fn execute(
             let pattern = string_arg(args, "pattern")
                 .filter(|s| !s.is_empty())
                 .ok_or_else(|| tool_error("INVALID_TOOL_ARGS", "缺少 pattern", true))?;
-            let root = resolve_work_path(ctx, string_arg(args, "path"))?;
+            let root = resolve_work_read_path(ctx, string_arg(args, "path"))?;
             let mut matches = Vec::new();
             let mut stack = vec![root.clone()];
             let mut visited = 0usize;
@@ -220,6 +220,10 @@ pub(super) async fn execute(
                 while let Ok(Some(entry)) = entries.next_entry().await {
                     let name = entry.file_name().to_string_lossy().to_string();
                     if name == ".git" || name == "target" || name == "node_modules" {
+                        continue;
+                    }
+                    let Ok(file_type) = entry.file_type().await else { continue };
+                    if file_type.is_symlink() {
                         continue;
                     }
                     let path = entry.path();
@@ -258,7 +262,7 @@ pub(super) async fn execute(
             } else {
                 query.to_lowercase()
             };
-            let root = resolve_work_path(ctx, string_arg(args, "path"))?;
+            let root = resolve_work_read_path(ctx, string_arg(args, "path"))?;
             let mut results = Vec::new();
             let mut stack = vec![root];
             let mut visited = 0usize;
@@ -273,6 +277,10 @@ pub(super) async fn execute(
                 while let Ok(Some(entry)) = entries.next_entry().await {
                     let name = entry.file_name().to_string_lossy().to_string();
                     if name == ".git" || name == "target" || name == "node_modules" {
+                        continue;
+                    }
+                    let Ok(file_type) = entry.file_type().await else { continue };
+                    if file_type.is_symlink() {
                         continue;
                     }
                     let path = entry.path();
@@ -318,7 +326,7 @@ pub(super) async fn execute(
             if raw == "." || raw.is_empty() {
                 return Err(tool_error("INVALID_TOOL_ARGS", "不能移动工作目录根目录", true));
             }
-            let path = resolve_work_path(ctx, Some(raw))?;
+            let path = resolve_work_write_path(ctx, Some(raw))?;
             if !path.exists() {
                 return Err(tool_error("FILE_NOT_FOUND", "目标不存在", true));
             }
@@ -536,7 +544,7 @@ pub(super) async fn execute(
                 Utc::now().timestamp_millis()
             );
             let raw = string_arg(args, "path").unwrap_or(&default_name);
-            let path = resolve_work_path(ctx, Some(raw))?;
+            let path = resolve_work_write_path(ctx, Some(raw))?;
             let result = ctx
                 .browser
                 .screenshot(&path)

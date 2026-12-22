@@ -25,14 +25,24 @@ pub(super) async fn session_work_locations(pool: &SqlitePool, session_id: &str) 
         .collect())
 }
 
-pub async fn work_location_paths(pool: &SqlitePool, session_id: &str) -> Vec<PathBuf> {
-    sqlx::query_scalar::<_, String>("SELECT path FROM work_locations WHERE session_id = ?")
+pub async fn work_location_roots(
+    pool: &SqlitePool,
+    session_id: &str,
+) -> Vec<crate::tools::WorkRoot> {
+    sqlx::query("SELECT path, read_only FROM work_locations WHERE session_id = ?")
         .bind(session_id)
         .fetch_all(pool)
         .await
         .unwrap_or_default()
         .into_iter()
-        .map(PathBuf::from)
+        .filter_map(|row| {
+            let path = row.try_get::<String, _>("path").ok()?;
+            let path = std::fs::canonicalize(&path).unwrap_or_else(|_| PathBuf::from(path));
+            Some(crate::tools::WorkRoot {
+                path,
+                read_only: row.try_get::<i64, _>("read_only").unwrap_or(0) != 0,
+            })
+        })
         .collect()
 }
 

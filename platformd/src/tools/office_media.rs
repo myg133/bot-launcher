@@ -20,7 +20,7 @@ pub(super) async fn execute(
             let raw = string_arg(args, "path")
                 .filter(|value| !value.trim().is_empty())
                 .ok_or_else(|| tool_error("INVALID_TOOL_ARGS", "缺少 path", true))?;
-            let path = resolve_work_path(ctx, Some(raw))?;
+            let path = resolve_work_read_path(ctx, Some(raw))?;
             office::inspect(&path, string_arg(args, "expectedRevision"))
                 .await
                 .map_err(|err| tool_error(err.code, err.message, err.retryable))
@@ -33,7 +33,7 @@ pub(super) async fn execute(
             let raw = string_arg(args, "path")
                 .filter(|value| !value.trim().is_empty())
                 .ok_or_else(|| tool_error("INVALID_TOOL_ARGS", "缺少 path", true))?;
-            let path = resolve_work_path(ctx, Some(raw))?;
+            let path = resolve_work_read_path(ctx, Some(raw))?;
             let sheet = int_arg(args, "sheet").map(|value| value.max(0) as usize);
             let limit = int_arg(args, "limit").map(|value| value as usize);
             office::read(
@@ -51,7 +51,7 @@ pub(super) async fn execute(
             let raw = string_arg(args, "path")
                 .filter(|value| !value.trim().is_empty())
                 .ok_or_else(|| tool_error("INVALID_TOOL_ARGS", "缺少 path", true))?;
-            let path = resolve_work_path(ctx, Some(raw))?;
+            let path = resolve_work_read_path(ctx, Some(raw))?;
             let limit = int_arg(args, "limit").map(|value| value as usize);
             office::preview(&path, limit)
                 .await
@@ -62,7 +62,7 @@ pub(super) async fn execute(
             let raw = string_arg(args, "path")
                 .filter(|value| !value.trim().is_empty())
                 .ok_or_else(|| tool_error("INVALID_TOOL_ARGS", "缺少 path", true))?;
-            let path = resolve_work_path(ctx, Some(raw))?;
+            let path = resolve_work_read_path(ctx, Some(raw))?;
             office::validate(&path, string_arg(args, "expectedRevision"))
                 .await
                 .map_err(|err| tool_error(err.code, err.message, err.retryable))
@@ -75,7 +75,7 @@ pub(super) async fn execute(
             let content = args
                 .get("content")
                 .ok_or_else(|| tool_error("INVALID_TOOL_ARGS", "缺少 content", true))?;
-            let path = resolve_work_path(ctx, Some(raw))?;
+            let path = resolve_work_write_path(ctx, Some(raw))?;
             office::create(&path, content)
                 .await
                 .map_err(|err| tool_error(err.code, err.message, err.retryable))
@@ -97,9 +97,14 @@ pub(super) async fn execute(
             let operations = args
                 .get("operations")
                 .ok_or_else(|| tool_error("INVALID_TOOL_ARGS", "缺少 operations", true))?;
-            let path = resolve_work_path(ctx, Some(raw))?;
-            let output_path = match string_arg(args, "outputPath").filter(|v| !v.trim().is_empty()) {
-                Some(output) => Some(resolve_work_path(ctx, Some(output))?),
+            let explicit_output = string_arg(args, "outputPath").filter(|v| !v.trim().is_empty());
+            let path = if explicit_output.is_some() {
+                resolve_work_read_path(ctx, Some(raw))?
+            } else {
+                resolve_work_write_path(ctx, Some(raw))?
+            };
+            let output_path = match explicit_output {
+                Some(output) => Some(resolve_work_write_path(ctx, Some(output))?),
                 None => None,
             };
             office::edit(
@@ -119,10 +124,32 @@ pub(super) async fn execute(
             let to = string_arg(args, "to")
                 .filter(|value| !value.trim().is_empty())
                 .ok_or_else(|| tool_error("INVALID_TOOL_ARGS", "缺少 to", true))?;
-            let path = resolve_work_path(ctx, Some(raw))?;
+            let path = resolve_work_read_path(ctx, Some(raw))?;
             let output_path = match string_arg(args, "outputPath").filter(|v| !v.trim().is_empty()) {
-                Some(output) => Some(resolve_work_path(ctx, Some(output))?),
-                None => None,
+                Some(output) => Some(resolve_work_write_path(ctx, Some(output))?),
+                None => {
+                    let to_normalized = to.trim().to_ascii_lowercase();
+                    let extension = match to_normalized.as_str() {
+                        "md" | "markdown" => Some("md"),
+                        "txt" | "text" => Some("txt"),
+                        "csv" => Some("csv"),
+                        "docx" => Some("docx"),
+                        "xlsx" => Some("xlsx"),
+                        "pptx" => Some("pptx"),
+                        "pdf" => Some("pdf"),
+                        _ => None,
+                    };
+                    match extension {
+                        Some(extension) => {
+                            let default_output = path.with_extension(extension);
+                            Some(resolve_work_write_path(
+                                ctx,
+                                Some(&default_output.to_string_lossy()),
+                            )?)
+                        }
+                        None => None,
+                    }
+                }
             };
             office::convert(
                 &path,
@@ -175,7 +202,7 @@ pub(super) async fn execute(
                 Utc::now().timestamp_millis()
             );
             let raw = string_arg(args, "path").unwrap_or(&default_name);
-            let path = resolve_work_path(ctx, Some(raw))?;
+            let path = resolve_work_write_path(ctx, Some(raw))?;
             if let Some(parent) = path.parent() {
                 tokio::fs::create_dir_all(parent).await.map_err(|error| {
                     tool_error("FILE_WRITE_FAILED", format!("创建目录失败: {error}"), false)
@@ -233,7 +260,7 @@ pub(super) async fn execute(
                 Utc::now().timestamp_millis()
             );
             let raw = string_arg(args, "path").unwrap_or(&default_name);
-            let path = resolve_work_path(ctx, Some(raw))?;
+            let path = resolve_work_write_path(ctx, Some(raw))?;
             if let Some(parent) = path.parent() {
                 tokio::fs::create_dir_all(parent).await.map_err(|error| {
                     tool_error("FILE_WRITE_FAILED", format!("创建目录失败: {error}"), false)

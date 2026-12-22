@@ -23,8 +23,12 @@ pub(super) fn require_state(ctx: &ToolContext) -> Result<AppState, Error> {
         .ok_or_else(|| tool_string_error("APP_STATE_UNAVAILABLE", "工具上下文缺少平台状态"))
 }
 
-pub(super) fn resolve_ctx_path(ctx: &ToolContext, raw: &str) -> Result<PathBuf, Error> {
-    crate::tools::resolve_work_path(ctx, Some(raw))
+pub(super) fn resolve_ctx_read_path(ctx: &ToolContext, raw: &str) -> Result<PathBuf, Error> {
+    crate::tools::resolve_work_read_path(ctx, Some(raw))
+}
+
+pub(super) fn resolve_ctx_write_path(ctx: &ToolContext, raw: &str) -> Result<PathBuf, Error> {
+    crate::tools::resolve_work_write_path(ctx, Some(raw))
 }
 
 pub(super) fn adv_tool(
@@ -124,12 +128,16 @@ pub(super) fn scan_code_symbols(root: &FsPath, only_file: Option<&FsPath>) -> Ve
                 continue;
             };
             for entry in entries.flatten() {
+                let Ok(file_type) = entry.file_type() else { continue };
+                if file_type.is_symlink() {
+                    continue;
+                }
                 let path = entry.path();
                 let name = entry.file_name().to_string_lossy().to_string();
                 if matches!(name.as_str(), ".git" | "target" | "node_modules" | ".cache" | "vendor") {
                     continue;
                 }
-                if path.is_dir() {
+                if file_type.is_dir() {
                     stack.push(path);
                 } else if path
                     .to_str()
@@ -235,7 +243,7 @@ pub(super) fn apply_unified_patch_text(ctx: &ToolContext, patch: &str) -> Result
                 hunks.clear();
                 continue;
             }
-            let path_buf = resolve_ctx_path(ctx, path)?;
+            let path_buf = resolve_ctx_write_path(ctx, path)?;
             let content = std::fs::read_to_string(&path_buf).unwrap_or_default();
             base_lines = content.split('\n').map(str::to_string).collect();
             target = Some(path_buf);

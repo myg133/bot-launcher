@@ -35,7 +35,7 @@ pub(super) async fn execute(
                     .ok_or_else(|| tool_string_error("INVALID_PATCH", "缺少 old_text"))?;
                 let new_text = crate::tools::string_arg(args, "new_text")
                     .ok_or_else(|| tool_string_error("INVALID_PATCH", "缺少 new_text"))?;
-                let path = resolve_ctx_path(ctx, raw)?;
+                let path = resolve_ctx_write_path(ctx, raw)?;
                 check_folder_lock(ctx, &path).await?;
                 let content = tokio::fs::read_to_string(&path)
                     .await
@@ -103,7 +103,7 @@ pub(super) async fn execute(
                 )
             };
             let file_name = format!(".pibot-run-{}.{ext}", uuid::Uuid::new_v4().simple());
-            let script_path = ctx.workdir.join(&file_name);
+            let script_path = resolve_ctx_write_path(ctx, &file_name)?;
             tokio::fs::create_dir_all(&ctx.workdir)
                 .await
                 .map_err(|e| tool_string_error("RUNTIME_FAILED", format!("创建工作目录失败: {e}")))?;

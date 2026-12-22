@@ -1830,6 +1830,173 @@ class PlatformdCase(unittest.TestCase):
         )
         self.assertEqual(payload["error"]["code"], "APPROVAL_REQUIRED")
 
+    def test_file_boundaries_read_only_and_symlink(self) -> None:
+        self.set_policy(
+            ALL_CAPABILITY_TOOLS,
+            ["write_file", "edit_file", "trash_file", "office_create"],
+        )
+        workdir = Path(self.tmp.name) / "boundary-ws"
+        session = self.create_session(
+            {"title": "文件边界测试", "workdir": str(workdir)}
+        )
+        run = self.create_run(session["id"], "文件边界测试")
+        ro_dir = Path(self.tmp.name) / "readonly-location"
+        ro_dir.mkdir()
+        ro_file = ro_dir / "readme.txt"
+        ro_file.write_text("只读内容", encoding="utf-8")
+        outside = Path(self.tmp.name) / "outside"
+        outside.mkdir()
+        outside_file = outside / "secret.txt"
+        outside_file.write_text("OUTSIDE_SECRET", encoding="utf-8")
+
+        status, added = self.api(
+            "POST",
+            f"/api/sessions/{session['id']}/work-locations",
+            {"path": str(ro_dir), "label": "只读目录", "readOnly": True},
+        )
+        self.assertEqual(status, 201, added)
+        self.assertEqual(len(added["locations"]), 1)
+        self.assertTrue(added["locations"][0]["readOnly"])
+
+        payload = self.tool_call(
+            run, "read_file", {"path": str(ro_file)}, "cb-ro-read"
+        )
+        self.assertIn("只读内容", payload["result"]["text"], payload)
+        for index, (name, args) in enumerate(
+            [
+                (
+                    "write_file",
+                    {"path": str(ro_dir / "new.txt"), "content": "blocked"},
+                ),
+                (
+                    "edit_file",
+                    {
+                        "path": str(ro_file),
+                        "old_text": "只读",
+                        "new_text": "修改",
+                    },
+                ),
+                ("trash_file", {"path": str(ro_file)}),
+                (
+                    "office_create",
+                    {"path": str(ro_dir / "note.txt"), "content": "blocked"},
+                ),
+            ]
+        ):
+            payload = self.tool_call(
+                run, name, args, f"cb-ro-write-{index}"
+            )
+            self.assertEqual(
+                payload["error"]["code"], "PATH_READ_ONLY", payload
+            )
+        self.assertEqual(ro_file.read_text(encoding="utf-8"), "只读内容")
+        self.assertFalse((ro_dir / "new.txt").exists())
+        self.assertFalse((ro_dir / "note.txt").exists())
+
+        payload = self.tool_call(
+            run,
+            "read_file",
+            {"path": str(outside_file)},
+            "cb-outside-read",
+        )
+        self.assertEqual(payload["error"]["code"], "PATH_OUTSIDE_ROOT")
+        payload = self.tool_call(
+            run,
+            "write_file",
+            {
+                "path": str(workdir / ".." / "outside" / "escape.txt"),
+                "content": "blocked",
+            },
+            "cb-parent-traversal",
+        )
+        self.assertEqual(payload["error"]["code"], "PATH_OUTSIDE_ROOT")
+        self.assertFalse((outside / "escape.txt").exists())
+
+        try:
+            (workdir / "link-out").symlink_to(outside, target_is_directory=True)
+            (workdir / "link-file").symlink_to(outside_file)
+            (workdir / "link-ro").symlink_to(ro_dir, target_is_directory=True)
+            inside_file = workdir / "inside.txt"
+            inside_file.write_text("inside", encoding="utf-8")
+            (workdir / "link-in").symlink_to(inside_file)
+            (workdir / "broken").symlink_to(outside / "missing.txt")
+        except (OSError, NotImplementedError) as error:
+            self.skipTest(f"符号链接不可用: {error}")
+
+        for index, (name, args, expected) in enumerate(
+            [
+                ("read_file", {"path": "link-out/secret.txt"}, "PATH_OUTSIDE_ROOT"),
+                ("list_dir", {"path": "link-out"}, "PATH_OUTSIDE_ROOT"),
+                (
+                    "write_file",
+                    {"path": "link-out/new.txt", "content": "blocked"},
+                    "PATH_OUTSIDE_ROOT",
+                ),
+                (
+                    "edit_file",
+                    {
+                        "path": "link-out/secret.txt",
+                        "old_text": "OUTSIDE",
+                        "new_text": "CHANGED",
+                    },
+                    "PATH_OUTSIDE_ROOT",
+                ),
+                ("read_file", {"path": "link-file"}, "PATH_OUTSIDE_ROOT"),
+                (
+                    "write_file",
+                    {"path": "link-file", "content": "blocked"},
+                    "PATH_OUTSIDE_ROOT",
+                ),
+                ("read_file", {"path": "broken"}, "PATH_RESOLUTION_FAILED"),
+                (
+                    "write_file",
+                    {"path": "broken", "content": "blocked"},
+                    "PATH_RESOLUTION_FAILED",
+                ),
+                (
+                    "write_file",
+                    {"path": "link-ro/blocked.txt", "content": "blocked"},
+                    "PATH_READ_ONLY",
+                ),
+                (
+                    "edit_file",
+                    {
+                        "path": "link-ro/readme.txt",
+                        "old_text": "只读",
+                        "new_text": "修改",
+                    },
+                    "PATH_READ_ONLY",
+                ),
+            ]
+        ):
+            payload = self.tool_call(
+                run, name, args, f"cb-symlink-{index}"
+            )
+            self.assertEqual(payload["error"]["code"], expected, payload)
+        self.assertFalse((outside / "new.txt").exists())
+        self.assertEqual(outside_file.read_text(encoding="utf-8"), "OUTSIDE_SECRET")
+        self.assertEqual(ro_file.read_text(encoding="utf-8"), "只读内容")
+        self.assertFalse((ro_dir / "blocked.txt").exists())
+
+        payload = self.tool_call(
+            run, "read_file", {"path": "link-ro/readme.txt"}, "cb-link-ro-read"
+        )
+        self.assertIn("只读内容", payload["result"]["text"], payload)
+        payload = self.tool_call(
+            run, "read_file", {"path": "link-in"}, "cb-link-in-read"
+        )
+        self.assertEqual(payload["result"]["text"], "inside")
+        payload = self.tool_call(
+            run,
+            "write_file",
+            {"path": "link-in", "content": "updated"},
+            "cb-link-in-write",
+        )
+        self.assertTrue(payload["result"]["ok"], payload)
+        self.assertEqual(
+            (workdir / "inside.txt").read_text(encoding="utf-8"), "updated"
+        )
+
     def test_routines_api_and_scheduler(self) -> None:
         status, invalid = self.api(
             "POST",

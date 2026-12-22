@@ -143,10 +143,12 @@ pub(super) async fn comfyui_execute(
                 if let Ok(response) = ctx.http.get(&url).timeout(Duration::from_secs(30)).send().await {
                     if response.status().is_success() {
                         if let Ok(bytes) = response.bytes().await {
-                            let safe = filename.replace('/', "_");
-                            let path = ctx.workdir.join(format!("comfyui-{}-{}", prompt_id, safe));
-                            if let Ok(()) = tokio::fs::write(&path, &bytes).await {
-                                saved.push(json!({"path": path.to_string_lossy(), "bytes": bytes.len()}));
+                            let safe = filename.replace(['/', '\\'], "_");
+                            let raw = format!("comfyui-{}-{}", prompt_id, safe);
+                            if let Ok(path) = crate::tools::resolve_work_write_path(ctx, Some(&raw)) {
+                                if let Ok(()) = tokio::fs::write(&path, &bytes).await {
+                                    saved.push(json!({"path": path.to_string_lossy(), "bytes": bytes.len()}));
+                                }
                             }
                         }
                     }

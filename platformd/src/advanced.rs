@@ -84,4 +84,4 @@ pub use startup::{routine_preauth_for_session, startup};
 pub(crate) use tasks::session_task_values;
 pub use tool_defs::build_tools;
 pub use tool_exec::execute_tool;
-pub use work_locations::{check_folder_lock, work_location_paths};
+pub use work_locations::{check_folder_lock, work_location_roots};
