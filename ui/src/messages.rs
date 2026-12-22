@@ -112,7 +112,7 @@ impl Launcher {
                         .text_sm()
                         .text_color(rgb(MUTED))
                         .child(if recent_only {
-                            "输入内容后按 Enter 发送。"
+                            "直接说一句话，结果会显示在这里。"
                         } else {
                             "还没有消息。输入内容后按 Ctrl+Enter 发送。"
                         }),
@@ -159,7 +159,11 @@ impl Launcher {
                         ));
                     }
                     for event in tool_events {
-                        column = column.child(tool_call_block(event));
+                        column = column.child(if recent_only {
+                            compact_tool_call_block(event)
+                        } else {
+                            tool_call_block(event)
+                        });
                     }
                     column = column.child(
                         div()
@@ -178,7 +182,7 @@ impl Launcher {
                     continue;
                 }
                 let is_user = message.role == "user";
-                let is_warning = message.text.starts_with("⚠️");
+                let is_warning = !is_user && message.text.starts_with("⚠️");
                 let is_muted = message.text == "（已取消）" || message.text == "（已完成）";
                 let text_color = if is_warning {
                     DANGER
@@ -186,6 +190,11 @@ impl Launcher {
                     MUTED
                 } else {
                     TEXT
+                };
+                let message_text = if recent_only && is_warning {
+                    short_text(&one_line(&message.text), 240)
+                } else {
+                    message.text.clone()
                 };
                 let bubble = div()
                     .px_3()
@@ -204,7 +213,7 @@ impl Launcher {
                             .text_size(dp(13.))
                             .line_height(dp(19.))
                             .text_color(rgb(text_color))
-                            .child(message.text.clone()),
+                            .child(message_text),
                     );
                 if is_user {
                     list = list.child(
@@ -230,7 +239,11 @@ impl Launcher {
                         ));
                     }
                     for event in tool_events {
-                        column = column.child(tool_call_block(event));
+                        column = column.child(if recent_only {
+                            compact_tool_call_block(event)
+                        } else {
+                            tool_call_block(event)
+                        });
                     }
                     column = column.child(bubble);
                     list = list
@@ -275,7 +288,11 @@ impl Launcher {
                             ));
                         }
                         for event in tool_events {
-                            column = column.child(tool_call_block(event));
+                            column = column.child(if recent_only {
+                                compact_tool_call_block(event)
+                            } else {
+                                tool_call_block(event)
+                            });
                         }
                         if let Some(text) = answer {
                             column = column.child(answer_bubble(text, active));
@@ -294,7 +311,7 @@ impl Launcher {
                     .text_sm()
                     .text_color(rgb(MUTED))
                     .child(if recent_only {
-                        "输入内容后按 Enter 发送。"
+                        "直接说一句话，结果会显示在这里。"
                     } else {
                         "选择左侧会话，或直接输入消息开始新对话。"
                     }),

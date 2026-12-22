@@ -119,16 +119,24 @@ impl Launcher {
                     .count()
             })
             .unwrap_or(0);
-        let task_status = if active_tasks > 0 {
-            format!("{active_tasks} 个进行中")
+        let pending_approvals = self.snapshot.pending_approvals.len();
+        let mut task_parts = Vec::new();
+        if pending_approvals > 0 {
+            task_parts.push(format!("{pending_approvals} 项待审批"));
+        }
+        if active_tasks > 0 {
+            task_parts.push(format!("{active_tasks} 个进行中"));
         } else if active_plans > 0 {
-            format!("{active_plans} 个进行中")
-        } else if total_tasks > 0 {
-            format!("{total_tasks} 个任务")
-        } else {
+            task_parts.push(format!("{active_plans} 个进行中"));
+        } else if total_tasks > 0 && pending_approvals == 0 {
+            task_parts.push(format!("{total_tasks} 个任务"));
+        }
+        let task_status = if task_parts.is_empty() {
             "暂无任务".to_string()
+        } else {
+            task_parts.join(" · ")
         };
-        let task_dot = if active_tasks > 0 || active_plans > 0 {
+        let task_dot = if pending_approvals > 0 || active_tasks > 0 || active_plans > 0 {
             ACCENT
         } else if self.show_tasks {
             SUCCESS

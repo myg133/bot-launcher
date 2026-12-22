@@ -1093,6 +1093,73 @@ mod tests {
     }
 
     #[test]
+    fn compact_quick_status_and_tool_rows() {
+        let mut snapshot = Snapshot::default();
+        assert_eq!(quick_status(&snapshot).0, DANGER);
+        assert_eq!(quick_status(&snapshot).1, "守护进程离线");
+        snapshot.online = true;
+        assert_eq!(quick_status(&snapshot), (SUCCESS, "快捷对话".to_string()));
+        let mut run = model::RunView {
+            status: "running".into(),
+            ..Default::default()
+        };
+        snapshot.detail = Some(model::SessionDetail {
+            latest_run: Some(run.clone()),
+            ..Default::default()
+        });
+        assert_eq!(
+            quick_status(&snapshot),
+            (ACCENT, "快捷对话 · 运行中".to_string())
+        );
+        run.provisional_text = "半段".into();
+        snapshot.detail.as_mut().unwrap().latest_run = Some(run.clone());
+        assert_eq!(
+            quick_status(&snapshot),
+            (ACCENT, "快捷对话 · 生成中".to_string())
+        );
+        run.events.push(model::RunEventView {
+            kind: "tool".into(),
+            status: "running".into(),
+            tool_name: Some("run_command".into()),
+            ..Default::default()
+        });
+        snapshot.detail.as_mut().unwrap().latest_run = Some(run.clone());
+        assert_eq!(
+            quick_status(&snapshot),
+            (ACCENT, "快捷对话 · 执行 run_command".to_string())
+        );
+        run.computer_paused = true;
+        snapshot.detail.as_mut().unwrap().latest_run = Some(run);
+        assert_eq!(
+            quick_status(&snapshot),
+            (ACCENT, "快捷对话 · 电脑已暂停".to_string())
+        );
+        let failed = model::RunEventView {
+            kind: "tool".into(),
+            status: "failed".into(),
+            tool_name: Some("keys".into()),
+            args: Some(json!({"key": "alt+F2"})),
+            result: Some(json!({"ok": false})),
+            error: Some(json!({"code": "DENIED", "message": "用户拒绝"})),
+            ..Default::default()
+        };
+        let (detail, is_error) = compact_tool_detail(&failed);
+        assert!(is_error);
+        assert!(detail.starts_with("错误: "));
+        assert!(detail.contains("用户拒绝"));
+        let completed = model::RunEventView {
+            status: "completed".into(),
+            tool_name: Some("get_time".into()),
+            result: Some(json!({"text": "12:30"})),
+            ..Default::default()
+        };
+        assert_eq!(
+            compact_tool_detail(&completed),
+            ("12:30".to_string(), false)
+        );
+    }
+
+    #[test]
     fn sensitive_settings_patch_detection() {
         assert!(patch_touches_sensitive(&json!({
             "reason": "off",

@@ -205,6 +205,52 @@ impl Launcher {
         Some(container)
     }
 
+    pub(crate) fn render_chat_approvals(&mut self, cx: &mut Context<Self>) -> Option<Div> {
+        let pending = self.snapshot.pending_approvals.clone();
+        let approval = pending.first()?;
+        let mut container = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .flex_none()
+            .w_full()
+            .px_4()
+            .py_2()
+            .bg(rgb(0x1c1b14))
+            .border_b_1()
+            .border_color(rgb(ACCENT));
+        if pending.len() > 1 {
+            container = container.child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .truncate()
+                            .text_xs()
+                            .text_color(rgb(ACCENT))
+                            .child(format!(
+                                "等待审批 · {} 项（处理当前后自动显示下一项）",
+                                pending.len()
+                            )),
+                    )
+                    .child(action_button(
+                        "open-approval-tasks",
+                        "任务",
+                        ButtonKind::Ghost,
+                        cx.listener(Self::on_toggle_tasks),
+                    )),
+            );
+        }
+        container = container.child(self.approval_card(approval, cx));
+        Some(container)
+    }
+
     pub(crate) fn render_approvals(&mut self, cx: &mut Context<Self>) -> Div {
         let pending = self.snapshot.pending_approvals.clone();
         let mut container = div()

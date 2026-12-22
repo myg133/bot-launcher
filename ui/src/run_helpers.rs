@@ -1,12 +1,16 @@
 use super::*;
 
-pub(crate) fn tool_call_block(event: &model::RunEventView) -> Div {
-    let color = match event.status.as_str() {
+fn tool_event_color(status: &str) -> u32 {
+    match status {
         "completed" => SUCCESS,
         "failed" | "denied" => DANGER,
         "approval_required" | "suspended" | "running" | "requested" => ACCENT,
         _ => MUTED,
-    };
+    }
+}
+
+pub(crate) fn tool_call_block(event: &model::RunEventView) -> Div {
+    let color = tool_event_color(&event.status);
     let status = model::run_event_status_label(&event.status);
     let title = format!(
         "工具调用 · {}",
@@ -79,6 +83,124 @@ pub(crate) fn tool_call_block(event: &model::RunEventView) -> Div {
         );
     }
     block
+}
+
+pub(crate) fn compact_tool_detail(event: &model::RunEventView) -> (String, bool) {
+    if let Some(error) = event.error.as_ref() {
+        return (
+            format!(
+                "错误: {}",
+                short_text(&one_line(&model::error_text(error)), 96)
+            ),
+            true,
+        );
+    }
+    if let Some(result) = event.result.as_ref().filter(|value| !value.is_null()) {
+        return (
+            short_text(&one_line(&trace_value_preview(result)), 96),
+            false,
+        );
+    }
+    if let Some(args) = event.args.as_ref().filter(|value| !value.is_null()) {
+        return (short_text(&one_line(&trace_value_preview(args)), 96), false);
+    }
+    (String::new(), false)
+}
+
+pub(crate) fn compact_tool_call_block(event: &model::RunEventView) -> Div {
+    let color = tool_event_color(&event.status);
+    let status = model::run_event_status_label(&event.status);
+    let tool = event.tool_name.as_deref().unwrap_or("未知工具");
+    let (detail, is_error) = compact_tool_detail(event);
+    let mut row = div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(dp(6.))
+        .w_full()
+        .min_w(px(0.))
+        .px_2()
+        .py(dp(3.))
+        .rounded(dp(5.))
+        .bg(rgb(0x121821))
+        .border_1()
+        .border_color(rgb(if is_error { DANGER } else { BORDER }))
+        .child(div().flex_none().size(dp(6.)).rounded_full().bg(rgb(color)))
+        .child(
+            div()
+                .flex_none()
+                .max_w(relative(0.38))
+                .truncate()
+                .text_size(dp(11.))
+                .text_color(rgb(TEXT))
+                .child(tool.to_string()),
+        )
+        .child(
+            div()
+                .flex_none()
+                .px(dp(4.))
+                .py(dp(1.))
+                .rounded(dp(3.))
+                .bg(rgb(0x1b2431))
+                .text_size(dp(10.))
+                .text_color(rgb(color))
+                .child(status),
+        );
+    if !detail.is_empty() {
+        row = row.child(
+            div()
+                .flex_1()
+                .min_w(px(0.))
+                .truncate()
+                .text_size(dp(10.))
+                .text_color(rgb(if is_error { DANGER } else { MUTED }))
+                .child(detail),
+        );
+    }
+    row
+}
+
+pub(crate) fn quick_status(snapshot: &Snapshot) -> (u32, String) {
+    if !snapshot.online {
+        return (DANGER, "守护进程离线".to_string());
+    }
+    if !snapshot.pending_approvals.is_empty() {
+        return (ACCENT, "快捷对话 · 待审批".to_string());
+    }
+    if let Some(run) = snapshot
+        .detail
+        .as_ref()
+        .and_then(|detail| detail.latest_run.as_ref())
+        .filter(|run| model::run_is_active(run))
+    {
+        if run.cancel_requested {
+            return (MUTED, "快捷对话 · 取消中".to_string());
+        }
+        if run.computer_paused {
+            return (ACCENT, "快捷对话 · 电脑已暂停".to_string());
+        }
+        if run.user_question.is_some() {
+            return (ACCENT, "快捷对话 · 待回答".to_string());
+        }
+        if run.computer_confirmation.is_some() {
+            return (ACCENT, "快捷对话 · 前台确认".to_string());
+        }
+        if let Some(tool) = run.events.iter().rev().find_map(|event| {
+            matches!(
+                event.status.as_str(),
+                "running" | "requested" | "approval_required" | "suspended"
+            )
+            .then(|| event.tool_name.as_deref())
+            .flatten()
+        }) {
+            return (ACCENT, format!("快捷对话 · 执行 {tool}"));
+        }
+        if !run.provisional_text.trim().is_empty() || !run.thinking_text.trim().is_empty() {
+            return (ACCENT, "快捷对话 · 生成中".to_string());
+        }
+        return (ACCENT, "快捷对话 · 运行中".to_string());
+    }
+    (SUCCESS, "快捷对话".to_string())
 }
 
 pub(crate) fn task_status_label(status: &str) -> &'static str {

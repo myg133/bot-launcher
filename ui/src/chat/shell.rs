@@ -76,36 +76,8 @@ impl Launcher {
                     )),
             );
         }
-        if !self.snapshot.pending_approvals.is_empty() {
-            let count = self.snapshot.pending_approvals.len();
-            view = view.child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .flex_none()
-                    .px_4()
-                    .py_2()
-                    .bg(rgb(0x1c1b14))
-                    .border_b_1()
-                    .border_color(rgb(ACCENT))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .text_xs()
-                            .text_color(rgb(ACCENT))
-                            .child(format!("有 {count} 项工具调用等待审批")),
-                    )
-                    .child(action_button(
-                        "open-approval-tasks",
-                        "查看任务",
-                        ButtonKind::Primary,
-                        cx.listener(Self::on_toggle_tasks),
-                    )),
-            );
+        if let Some(card) = self.render_chat_approvals(cx) {
+            view = view.child(card);
         }
         if let Some(card) = self.render_user_question_bar(cx) {
             view = view.child(card);

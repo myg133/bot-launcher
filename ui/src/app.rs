@@ -14,11 +14,7 @@ impl Launcher {
         worker::spawn(base_url, cmd_rx, evt_tx.clone());
         ipc::spawn_listener(control_listener, evt_tx);
 
-        let initial_message_placeholder = if initial.mode == WindowMode::Quick {
-            "输入消息，Enter 发送 · Shift+Enter 换行"
-        } else {
-            "输入消息…（Ctrl+Enter 发送，Enter 换行）"
-        };
+        let initial_message_placeholder = "输入消息…";
         let msg_input = cx.new(|cx| {
             TextInput::new_multiline(initial_message_placeholder, "", 4, window, cx)
         });

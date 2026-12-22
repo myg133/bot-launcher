@@ -109,7 +109,7 @@ impl Launcher {
     }
 
     fn render_quick_header(&mut self, cx: &mut Context<Self>) -> Div {
-        let online = self.snapshot.online;
+        let (status_color, status_label) = quick_status(&self.snapshot);
         div()
             .flex()
             .flex_row()
@@ -141,14 +141,14 @@ impl Launcher {
                             .flex_none()
                             .size(dp(7.))
                             .rounded(dp(4.))
-                            .bg(rgb(if online { SUCCESS } else { DANGER })),
+                            .bg(rgb(status_color)),
                     )
                     .child(
                         div()
                             .truncate()
                             .text_xs()
                             .text_color(rgb(MUTED))
-                            .child(if online { "快捷对话" } else { "守护进程离线" }),
+                            .child(status_label),
                     ),
             )
             .child(action_button(
