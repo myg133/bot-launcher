@@ -208,15 +208,16 @@ pub fn start_platformd_once(layout: &Layout) -> Result<Child, String> {
     }
 }
 
-pub fn start_pet_once(layout: &Layout) -> Result<Child, String> {
-    let binary = layout.pet_bin()?;
-    let child = spawn_logged(layout, &binary, &[], "pet.log")?;
-    platform::write_pid(&layout.pid_file("pet"), child.id())?;
+pub fn start_ui_once(layout: &Layout) -> Result<Child, String> {
+    let binary = layout.launcher_bin()?;
+    let args = vec!["--resident".to_string()];
+    let child = spawn_logged(layout, &binary, &args, "ui.log")?;
+    platform::write_pid(&layout.pid_file("ui"), child.id())?;
     Ok(child)
 }
 
-pub fn pet_running_from_pidfile(layout: &Layout) -> bool {
-    let path = layout.pid_file("pet");
+pub fn ui_running_from_pidfile(layout: &Layout) -> bool {
+    let path = layout.pid_file("ui");
     match platform::read_pid(&path) {
         Some(pid) if platform::process_alive(pid) => true,
         Some(_) => {
@@ -245,35 +246,32 @@ pub fn ensure_services(layout: &Layout) -> Result<(), String> {
             std::mem::forget(child);
         }
     }
-    if !pet_running_from_pidfile(layout) {
+    if !ui_running_from_pidfile(layout) {
         if supervisor_alive {
             for _ in 0..20 {
-                if pet_running_from_pidfile(layout) {
+                if ui_running_from_pidfile(layout) {
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(150));
             }
         }
-        if !pet_running_from_pidfile(layout) {
-            let child = start_pet_once(layout)?;
+        if !ui_running_from_pidfile(layout) {
+            let child = start_ui_once(layout)?;
             std::mem::forget(child);
         }
     }
     Ok(())
 }
 
-pub fn run_launcher_action(
+fn send_launcher_ctl(
     layout: &Layout,
     action: &str,
     session: Option<&str>,
 ) -> Result<i32, String> {
-    if !matches!(action, "hide" | "quit" | "exit") {
-        ensure_services(layout)?;
-    }
     let binary = layout.launcher_bin()?;
     let mut command = Command::new(binary);
     command
-        .arg("--toggle")
+        .arg("--ctl")
         .arg(action)
         .current_dir(&layout.root)
         .env("PIBOT_ROOT", &layout.root)
@@ -289,6 +287,38 @@ pub fn run_launcher_action(
         .status()
         .map_err(|error| format!("执行 launcher 控制失败: {error}"))?;
     Ok(status.code().unwrap_or(1))
+}
+
+pub fn run_launcher_action(
+    layout: &Layout,
+    action: &str,
+    session: Option<&str>,
+) -> Result<i32, String> {
+    let idempotent_stop = matches!(action, "hide" | "quit" | "exit");
+    if idempotent_stop && !ui_running_from_pidfile(layout) {
+        return Ok(0);
+    }
+    if !idempotent_stop {
+        ensure_services(layout)?;
+    }
+    let deadline = Instant::now()
+        + Duration::from_secs(if idempotent_stop { 2 } else { 10 });
+    let mut last_code = 1;
+    let mut last_error = None;
+    loop {
+        match send_launcher_ctl(layout, action, session) {
+            Ok(0) => return Ok(0),
+            Ok(code) => last_code = code,
+            Err(error) => last_error = Some(error),
+        }
+        if Instant::now() >= deadline {
+            return match last_error {
+                Some(error) if last_code == 1 => Err(error),
+                _ => Ok(last_code),
+            };
+        }
+        std::thread::sleep(Duration::from_millis(120));
+    }
 }
 
 pub fn quit_launcher(layout: &Layout) {
@@ -309,13 +339,13 @@ pub fn quit_launcher(layout: &Layout) {
     let _ = command.status();
 }
 
-fn stop_pet(layout: &Layout, pet_child: &mut Option<Child>) {
-    if let Some(child) = pet_child.as_mut() {
+fn stop_ui(layout: &Layout, ui_child: &mut Option<Child>) {
+    if let Some(child) = ui_child.as_mut() {
         let _ = child.kill();
         let _ = child.wait();
     }
-    *pet_child = None;
-    let path = layout.pid_file("pet");
+    *ui_child = None;
+    let path = layout.pid_file("ui");
     if let Some(pid) = platform::read_pid(&path) {
         if platform::process_alive(pid) {
             platform::terminate_process(pid);
@@ -324,9 +354,9 @@ fn stop_pet(layout: &Layout, pet_child: &mut Option<Child>) {
     platform::remove_pid(&path);
 }
 
-pub fn stop_services(layout: &Layout, mut platformd_child: Option<Child>, mut pet_child: Option<Child>) {
+pub fn stop_services(layout: &Layout, mut platformd_child: Option<Child>, mut ui_child: Option<Child>) {
     quit_launcher(layout);
-    stop_pet(layout, &mut pet_child);
+    stop_ui(layout, &mut ui_child);
     if health_ok(layout) {
         let _ = request_shutdown(layout);
     }
@@ -355,7 +385,7 @@ pub fn stop_services(layout: &Layout, mut platformd_child: Option<Child>, mut pe
         }
     }
     platform::remove_pid(&platformd_pid_path);
-    platform::remove_pid(&layout.pid_file("pet"));
+    platform::remove_pid(&layout.pid_file("ui"));
 }
 
 pub fn stop_cli(layout: &Layout) -> Result<(), String> {
@@ -378,7 +408,7 @@ pub fn status_cli(layout: &Layout) -> i32 {
     let healthy = health_ok(layout);
     let supervisor_pid = platform::read_pid(&layout.pid_file("supervisor"))
         .filter(|pid| platform::process_alive(*pid));
-    let pet_pid = platform::read_pid(&layout.pid_file("pet"))
+    let ui_pid = platform::read_pid(&layout.pid_file("ui"))
         .filter(|pid| platform::process_alive(*pid));
     println!("platformd: {}", if healthy { "online" } else { "offline" });
     println!("url: {}", layout.base_url());
@@ -389,9 +419,9 @@ pub fn status_cli(layout: &Layout) -> i32 {
             .unwrap_or_else(|| "stopped".to_string())
     );
     println!(
-        "pet: {}",
-        pet_pid
-            .map(|pid| format!("running pid={pid}"))
+        "ui: {}",
+        ui_pid
+            .map(|pid| format!("running pid={pid} (launcher + pet)"))
             .unwrap_or_else(|| "stopped".to_string())
     );
     println!("data: {}", layout.data_dir.display());

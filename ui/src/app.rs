@@ -5,14 +5,16 @@ impl Launcher {
         window: &mut Window,
         initial: LaunchOptions,
         control_listener: ipc::ControlListener,
+        event_tx: Sender<Event>,
+        event_rx: std::sync::mpsc::Receiver<Event>,
         cx: &mut Context<Self>,
     ) -> Self {
+        let resident = initial.resident;
         let (cmd_tx, cmd_rx) = mpsc::channel();
-        let (evt_tx, evt_rx) = mpsc::channel();
         let base_url =
             std::env::var("PIBOT_URL").unwrap_or_else(|_| worker::DEFAULT_URL.to_string());
-        worker::spawn(base_url, cmd_rx, evt_tx.clone());
-        ipc::spawn_listener(control_listener, evt_tx);
+        worker::spawn(base_url, cmd_rx, event_tx.clone());
+        ipc::spawn_listener(control_listener, event_tx);
 
         let initial_message_placeholder = "输入消息…";
         let msg_input = cx.new(|cx| {
@@ -127,7 +129,7 @@ impl Launcher {
             vision_payload: None,
             engines: Vec::new(),
             quick_mode: initial.mode == WindowMode::Quick,
-            hidden: false,
+            hidden: resident,
             full_window_size: (DEFAULT_FULL_WINDOW_W, DEFAULT_FULL_WINDOW_H),
             full_origin: None,
             pending_window_placement: if initial.mode == WindowMode::Quick {
@@ -135,7 +137,7 @@ impl Launcher {
             } else {
                 None
             },
-            pending_minimize: false,
+            pending_minimize: resident,
             pending_activate: false,
             quick_scroll: gpui::ScrollHandle::new(),
             _activation_subscription: activation_subscription,
@@ -152,7 +154,7 @@ impl Launcher {
             workspace_read_only: false,
             workspace_error: None,
             workspace_notice: None,
-            window_active: true,
+            window_active: !resident,
             worker_window_state: (false, true),
             settings_error: None,
             settings_notice: None,
@@ -163,7 +165,9 @@ impl Launcher {
             scroll_key: String::new(),
             pending_resize: None,
             pending_scale: None,
-            pending_focus_input: initial.mode == WindowMode::Quick && !initial.show_settings,
+            pending_focus_input: initial.mode == WindowMode::Quick
+                && !initial.show_settings
+                && !resident,
             quick_activation_armed: false,
             quick_window_active: false,
             quick_activation_epoch: 0,
@@ -203,6 +207,10 @@ impl Launcher {
             hub_channel_session: String::new(),
             _focus_handle: focus_handle,
         };
+        if resident {
+            window.minimize_window();
+            launcher.sync_worker_window_state();
+        }
         launcher.reload_settings_on_next_snapshot = initial.show_settings;
         if let Some(session_id) = initial.session_id.clone() {
             let _ = launcher.cmd_tx.send(Command::Select(session_id));
@@ -216,7 +224,7 @@ impl Launcher {
         if launcher.quick_mode {
             launcher.begin_quick_activation_grace(cx);
         }
-        launcher.start_event_loop(cx, evt_rx);
+        launcher.start_event_loop(cx, event_rx);
         launcher
     }
 

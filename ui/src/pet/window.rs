@@ -2,7 +2,6 @@ use gpui::{
     point, prelude::*, px, size, App, AsyncApp, Bounds, WindowBackgroundAppearance, WindowBounds,
     WindowDecorations, WindowHandle, WindowOptions,
 };
-use gpui_platform::application;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
@@ -14,40 +13,7 @@ use super::state::{
     PET_WINDOW_H, PET_WINDOW_W, UI_TICK_MS,
 };
 use super::view::PetView;
-
-pub(crate) fn control_launcher(action: &str, session_id: Option<&str>) {
-    let launcher = std::env::var("PIBOT_LAUNCHER_BIN")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .map(std::path::PathBuf::from)
-        .or_else(|| {
-            std::env::current_exe()
-                .ok()
-                .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf))
-                .map(|dir| dir.join(format!("pibot-launcher{}", std::env::consts::EXE_SUFFIX)))
-        });
-    let Some(launcher) = launcher else {
-        eprintln!("pibot-pet: 无法定位 pibot-launcher");
-        return;
-    };
-    let mut command = Command::new(launcher);
-    command.arg("--toggle").arg(action);
-    if let Some(session_id) = session_id.filter(|value| !value.trim().is_empty()) {
-        command.arg("--session").arg(session_id);
-    }
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000);
-    }
-    if let Err(error) = command.spawn() {
-        eprintln!("pibot-pet: 无法启动 launcher 控制: {error}");
-    }
-}
+use crate::worker::Event as LauncherEvent;
 
 #[cfg(target_os = "linux")]
 fn xfce_desktop() -> bool {
@@ -265,14 +231,13 @@ fn close_pet_window(handle: Option<WindowHandle<PetView>>, cx: &mut AsyncApp) {
     }
 }
 
-pub(crate) fn run_pet_app() {
-    prepare_xfce_desktop();
-    application().run(|cx: &mut App| {
+pub(crate) fn spawn_in_app(cx: &mut App, control_tx: mpsc::Sender<LauncherEvent>) {
         let (events_tx, events_rx) = mpsc::channel();
         spawn_poller(events_tx.clone());
         let screen = primary_screen_bounds(cx);
         let default_position = default_pet_position(screen);
         let default_events = events_tx.clone();
+        let default_control = control_tx.clone();
         let default_opening = cx.open_window(
             pet_window_options(default_position.0, default_position.1),
             move |_, cx| {
@@ -281,6 +246,7 @@ pub(crate) fn run_pet_app() {
                         PetInfo::default_bot(),
                         true,
                         default_events.clone(),
+                        default_control.clone(),
                         cx,
                     )
                 })
@@ -495,8 +461,17 @@ pub(crate) fn run_pet_app() {
                     let (x, y) = custom_pet_position(screen, anchor, slot);
                     let target = (x, y);
                     let events = events_tx.clone();
+                    let control = control_tx.clone();
                     let opening = cx.open_window(pet_window_options(x, y), move |_, cx| {
-                        cx.new(|cx| PetView::new(info.clone(), false, events.clone(), cx))
+                        cx.new(|cx| {
+                            PetView::new(
+                                info.clone(),
+                                false,
+                                events.clone(),
+                                control.clone(),
+                                cx,
+                            )
+                        })
                     });
                     match opening.await {
                         Ok(handle) => {
@@ -515,5 +490,4 @@ pub(crate) fn run_pet_app() {
             }
         })
         .detach();
-    });
 }

@@ -16,6 +16,7 @@ mod input;
 mod ipc;
 mod messages;
 mod model;
+mod pet;
 mod quick;
 mod run_helpers;
 mod settings;
@@ -318,6 +319,10 @@ fn run_example(initial: LaunchOptions, control_listener: ipc::ControlListener) {
         WindowMode::Quick => QUICK_WINDOW_H,
         WindowMode::Full => DEFAULT_FULL_WINDOW_H,
     };
+    let resident = initial.resident;
+    pet::prepare_xfce_desktop();
+    let (event_tx, event_rx) = mpsc::channel();
+    let pet_control_tx = event_tx.clone();
     application().run(move |cx: &mut gpui::App| {
         cx.bind_keys(input::bind_input_keys());
         cx.bind_keys([
@@ -338,14 +343,22 @@ fn run_example(initial: LaunchOptions, control_listener: ipc::ControlListener) {
                 app_id: Some("pibot-launcher".into()),
                 is_movable: true,
                 is_resizable: true,
-                focus: true,
+                focus: !resident,
                 show: true,
                 ..Default::default()
             },
-            |window, cx| {
-                let launcher =
-                    cx.new(|cx| Launcher::new(window, initial, control_listener, cx));
-                if !launcher.read(cx).show_settings {
+            move |window, cx| {
+                let launcher = cx.new(|cx| {
+                    Launcher::new(
+                        window,
+                        initial,
+                        control_listener,
+                        event_tx,
+                        event_rx,
+                        cx,
+                    )
+                });
+                if !resident && !launcher.read(cx).show_settings {
                     let input = launcher.read(cx).msg_input.clone();
                     TextInput::focus(&input, window, cx);
                 }
@@ -353,8 +366,11 @@ fn run_example(initial: LaunchOptions, control_listener: ipc::ControlListener) {
             },
         )
         .detach_and_log_err(cx);
-        ipc::ensure_launcher_visible_on_start();
-        cx.activate(true);
+        pet::spawn_in_app(cx, pet_control_tx);
+        if !resident {
+            ipc::ensure_launcher_visible_on_start();
+            cx.activate(true);
+        }
     });
 }
 
@@ -469,6 +485,7 @@ fn parse_launch_options() -> LaunchOptions {
         match args[index].as_str() {
             "--quick" => options.mode = WindowMode::Quick,
             "--full" => options.mode = WindowMode::Full,
+            "--resident" => options.resident = true,
             "--settings" => {
                 options.mode = WindowMode::Full;
                 options.show_settings = true;
@@ -521,6 +538,9 @@ fn main() {
     match ipc::claim_control_listener() {
         Ok(Some(listener)) => run_example(options, listener),
         Ok(None) => {
+            if options.resident {
+                std::process::exit(0);
+            }
             let action = if options.show_settings {
                 "show-settings"
             } else if options.new_session {

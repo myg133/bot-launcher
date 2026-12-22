@@ -5,7 +5,6 @@ pub(crate) mod view;
 pub(crate) mod window;
 
 #[cfg(test)]
-pub(crate) use motion::*;
-#[cfg(test)]
-pub(crate) use state::*;
+mod tests;
+
 pub(crate) use window::*;

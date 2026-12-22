@@ -91,14 +91,14 @@ flowchart LR
 
 ### 2.2 pibot-launcher（UI）
 
-- 栈：GPUI 0.3.0（`gpui = "=0.3.0"`、`gpui_platform = { version = "=0.3.0", features = ["x11"] }`），独立 Cargo 工作区，Rust 二进制（`pibot-launcher` 主界面与 `pibot-pet` 桌宠）。
+- 栈：GPUI 0.3.0（`gpui = "=0.3.0"`、`gpui_platform = { version = "=0.3.0", features = ["x11"] }`），独立 Cargo 工作区，单个 Rust 二进制 `pibot-launcher` 同时承载主界面、快捷气泡与桌宠多窗口。
 - 无 `reqwest` 依赖：用 `std::net::TcpStream` 实现回环 HTTP/1.1 客户端（900/4500/1500 ms 超时），保持体积和内存小。
 - `worker` 单后台线程串行所有 API 调用，避免 UI 动作并发竞态；快照仅在内容变化时发布；活动 run 250ms 轮询，空闲 1.5s 轮询。
 - 中文输入：自绘输入框，支持 IME preedit、选区、剪贴板、水平滚动；聊天输入框为多行（4 行可视，Enter 换行、Ctrl+Enter 发送、上下键移动）；设置/重命名字段为单行。
 - 思考内容：pi 引擎经 `scripts/pi-mcp-bridge-filter.sh` 时将原始 JSONL tee 到 `.sidecar-work/runs/<runId>/engine-raw/`（不改 `agent_sidecar` 源码），platformd 的 `thinking_tailer` 解析 `message_update.assistantMessageEvent` 的 `thinking_start`/`thinking_delta`（并回退解析 `message_end` 的 thinking 块）写入 `runs.thinking_text`；会话详情对当前 run 返回 `thinkingText`，历史助手消息通过 JOIN `runs` 返回对应 `thinkingText`；launcher 在助手消息内先显示可折叠“思考过程”块（点击标题切换展开/折叠；流式时默认展开并带 `▍`，完成后默认折叠，用户手动展开状态按 run 保留），再显示工具调用独立块与最终回答；非 pi 引擎当前不产出 thinking 字段。
 - 工具调用块：完整窗口的助手消息内每个工具调用以独立 block 展示（工具名、状态、参数预览、结果/错误摘要），快捷气泡使用单行紧凑工具行（工具名、状态、错误/结果摘要，错误优先并截断，完整参数与结果展开到完整窗口查看），历史消息由 `messages[].events` 提供，运行中由 `latestRun.events` 提供；任务视图不再冒充工具执行日志。
 - 界面：
-  - 单进程双模式窗口（`WM_CLASS = pibot-launcher`）：完整窗口（680×460，可四边/四角手动调整大小，尺寸由设置 `ui.width`/`ui.height` 决定）与快捷对话气泡（420×340，无侧栏/会话标题/缩放把手）；命令行 `--quick`/`--full`/`--settings`/`--new-session`/`--session <id>` 选择初始状态，运行中通过本地控制 socket（默认 `$HOME/.cache/pibot-launcher.sock`，可由 `PIBOT_LAUNCHER_SOCKET` 覆盖，0600 权限；与 `XDG_RUNTIME_DIR` 无关，避免桌宠/热键进程环境差异）接收 `--ctl toggle-quick|show-quick|show-full|new-quick|show-settings|hide [--session <id>]`，复用同一 worker/会话与输入草稿；隐藏使用 i3 scratchpad（无 i3 时最小化），i3 旧 `move scratchpad` 规则启动后自动 reveal；完整窗口切回时恢复之前位置并按设置尺寸重建，快捷气泡按鼠标所在桌宠或最右默认桌宠上方锚定并自动夹紧到屏幕（热键/单击都在桌宠上方出现，不跟随中心光标乱飘）；快捷窗激活 320ms 后才布置失焦收起，失焦后再延迟 220ms 并按激活 epoch 取消，避免热键触发瞬时失焦与 toggle 控制竞态，同时点击其他窗口仍自动收起。
+  - 单进程多窗口（主窗 `WM_CLASS = pibot-launcher`，桌宠窗口 `WM_CLASS = pibot-pet`）：完整窗口（680×460，可四边/四角手动调整大小，尺寸由设置 `ui.width`/`ui.height` 决定）与快捷对话气泡（420×340，无侧栏/会话标题/缩放把手）；命令行 `--resident` 以隐藏主窗常驻并显示桌宠（监督器使用），`--quick`/`--full`/`--settings`/`--new-session`/`--session <id>` 选择初始状态；运行中通过本地控制 socket（默认 `$HOME/.cache/pibot-launcher.sock`，可由 `PIBOT_LAUNCHER_SOCKET` 覆盖，0600 权限；与 `XDG_RUNTIME_DIR` 无关，避免桌宠/热键进程环境差异）接收 `--ctl toggle-quick|show-quick|show-full|new-quick|show-settings|hide [--session <id>]`，复用同一 worker/会话与输入草稿；隐藏使用 i3 scratchpad（无 i3 时最小化），i3 旧 `move scratchpad` 规则启动后自动 reveal；完整窗口切回时恢复之前位置并按设置尺寸重建，快捷气泡按鼠标所在桌宠或最右默认桌宠上方锚定并自动夹紧到屏幕（热键/单击都在桌宠上方出现，不跟随中心光标乱飘）；快捷窗激活 320ms 后才布置失焦收起，失焦后再延迟 220ms 并按激活 epoch 取消，避免热键触发瞬时失焦与 toggle 控制竞态，同时点击其他窗口仍自动收起。
   - 快捷对话气泡模式：顶栏仅显示状态点 + 动态状态标签（「快捷对话 · 生成中 / 执行工具名 / 待审批 / 待回答 / 电脑已暂停 / 取消中」，不显示会话名）+「新对话 / 展开 / ×」，顶栏可拖动；消息区只渲染最近一轮（从最后一条 user 消息开始，含流式 provisional/思考/紧凑工具行/限长错误气泡），不是完整历史/会话管理；顶部依次复用审批卡（完整范围操作：`允许一次` / `本会话` / `本Bot` / `始终允许` / `拒绝`，敏感配置变更仅 `允许一次` / `拒绝`；多审批显示总数并在处理后自动显示下一项，不再需要「展开处理」）、`ask_user` 提问卡和电脑操作控制条，统一放在快捷滚动区；存在审批/提问/电脑确认时快捷区保持顶部，不随流式消息自动滚出视口；底部多行输入（3 行）`Enter` 发送、`Shift+Enter` 换行、`Ctrl+Enter` 也发送，活动 run 时发送按钮替换为「取消」；隐藏/Esc/切完整窗口/切快捷窗口不丢输入草稿，新会话/当前会话共用 worker。
   - 左侧侧栏（会话列表上方为独立「任务」视图入口，显示当前选中会话标题与待审批数/子任务/计划进行中数量；下方为会话列表：新建、选择、活动指示；会话行右键菜单提供重命名（侧栏行内编辑，保存/取消）与删除（菜单内二次确认），聊天区不再显示会话标题/工作区头部，消息区整栏显示；中间聊天区按 chat 逻辑显示用户/助手消息气泡；每条助手消息在正文上方依次显示可折叠「思考过程」块和独立工具调用 blocks（折叠状态默认运行中展开、完成后折叠，点击切换）；流式回答从 `provisionalText` 解析结构化 JSON 增量并实时显示，`text`/`summary` 作为正常回答展示；聊天区不插入执行过程、运行状态卡片或原始 JSON 块；待审批时在顶部直接显示当前待审批卡（多审批显示总数与「任务」入口，处理后自动显示下一项）；底部多行输入与发送/取消；点击侧栏「任务」进入任务视图（再次点击或选择会话返回 chat），按当前选中会话动态展示真实任务数据：子任务（`tasks.parent_session_id`，标题/状态/执行 Bot/指令/结果/错误，支持取消和查看子会话）、群计划（`group_plans.session_id`，标题/状态/步骤/依赖图，支持运行/暂停/继续/取消/重试）、工作流计划、完整审批卡与本轮附加信息（结构化结果/错误详情/用量）；没有计划或子任务时提示发送消息后在此查看计划、子任务与用量。
   - 设置面板：引擎选择按 sidecar capabilities 动态渲染（已配置 + 自动发现 profile 引擎；显示 version/不可用原因/source/parser/modelSource/attachments/mcp，不可用引擎不可选，并支持「刷新引擎」）、单次运行超时（预设与范围校验）、沙箱模式（`auto`/`bwrap`/`seatbelt`/`adapter`/`off` 预设与网络防呆开关）、安全等级（只读 / 标准(推荐) / 工作区自动 / 完全访问(高风险) 四张卡片展示允许数/自动批准数/风险/MCP 策略，点击一键配置全部 130+ 能力；自定义时显示标记）、工具权限提供 MCP 权限三态（禁用/只读自动+变更审批/全部自动）与可折叠的 8 类权限覆盖（默认/自动/询问/拒绝），逐项工具覆盖默认折叠在「展开逐项工具权限（N 项）」按钮后（展开后每个工具提供互斥三态：`拒绝`/`允许`/`自动批准`，逐项编辑会切换为 `custom`；不再默认铺开 100+ 行）、界面（0.9x/1.0x/1.15x/1.3x 缩放、窗口尺寸预设与宽高 360–2400 / 240–1600 校验）；模型覆盖、心跳/租约、热键与服务连接信息折叠在「高级设置」中，保存与重新读取并展示平台 400 错误（如 `INVALID_SETTINGS`）；任务视图「电脑操作应用规则」支持查看环境变量规则、禁止/仅允许指定应用与删除持久化规则；保存缩放/尺寸后立即调整窗口；保存时保留未在面板中展示的高级字段（providerId、categoryPermissions、sandbox.allowedDomains 等）。agent 通过 `settings_get/settings_update` 修改配置后，worker 定期刷新并在打开设置页时立即重新拉取，聊天视图自动应用新值；若设置页正在编辑则提示“重新读取”。
@@ -112,7 +112,9 @@ flowchart LR
     - MCP：参数按「每行一个参数」输入、环境变量按「`KEY=VALUE`，多项用 `;` 分隔」输入（兼容旧 JSON 粘贴并给出格式校验错误），不再要求手写 JSON；列表参数以空格分隔展示。
     - 创建渠道后横幅一次性显示 `chn_...` 密钥；操作成功/错误以横幅提示。
   - 离线横幅与重试；消息区自动滚动到底部。
-  - 桌宠（`ui/target/release/pibot-pet`）：独立单进程多窗口 GPUI 应用，轮询 `GET /api/pet/state`；默认内置 Bot `pi` 的透明桌宠窗口常驻（右下角、sticky/floating、不抢焦点），造型为山海经青鸟卡通吉祥物（蓝身、红冠赤首、黑目、橙喙橙脚、右后下方小尾扇，140×112 逻辑像素窗口；身体/冠羽/翅膀采用线性渐变、高光与柔影做立体化处理，尾羽由 Canvas 贝塞尔曲线绘制，几何比例与蓝→浅蓝→强调色轴向渐变按对比图 A/B/C/D 参考实现（高光、投影，分层羽型保留收尖羽端，A 绒簇尾为三瓣融合无内部描边），双翼位置同步对齐参考图以露出右后小尾扇；默认 Pi 固定为红冠蓝身、无配饰、A 型绒簇小尾，被 `pi` 唤醒的自定义 Bot 使用相同青鸟轮廓，但按 `avatar_color` 决定身体色（支持 hex 及 blue/indigo/green/emerald/lime/teal/sky/cyan/orange/amber/yellow/brown/red/pink/purple/violet/gray/slate 命名色），并以 `botId` 稳定哈希分配 4 种冠羽造型（Flame/Twin/Swept/Crown）、5 种配饰（围巾/领结/护目镜/挎包/花饰）、8 色强调色（自动避开与身体色过近的色值）以及按「形状×数量(1,2)」稳定随机的 4 种尾型（绒簇单羽/绒簇双羽/分层单羽/分层双羽，同 Bot 跨重启不变；分层羽型保留收尖羽片尾端），气泡强调、尾羽点缀与配饰同步配色；窗口顶部仅在非空闲/离线状态显示随状态变化的动作提示气泡（如“正在思考…”“等待批准：…”“完成啦 ✓”），空闲/离线时不显示气泡，并按状态播放程序化动画（待机呼吸/眨眼/偶尔抖翅/尾羽慢摆、运行振翅/交替脚步/环绕光点、审批举翅+脉冲环、完成弹跳、错误抖动+×眼、取消/离线垂翅闭眼等）；被 `pi` 通过 `ask_bot` / `task_spawn` / `assign_task` / `group_plan` 唤醒的自定义 Bot 动态出现新桌宠（同 Bot 多任务聚合，高优先级 `waiting_approval > error > running > waking > done`），按 Bot 名称/颜色展示并与默认桌宠左侧堆叠；直接与自定义 Bot 对话或 `send_to_bot` 不生成运行态桌宠。桌宠可拖动（4px 阈值内不动才视为点击）；左键点击按 `MouseDownEvent.click_count` 区分：单击调用 `pibot-toggle.sh show-quick [--session <id>]` 打开快捷气泡（自定义桌宠传递自身 `session_id`，默认桌宠跟随当前会话），双击（`click_count>=2`）调用 `show-full` 打开完整窗口；右键在 140×112 桌宠窗口内弹出上下文菜单（新对话 / 完整窗口 / 设置 / 隐藏），点击菜单项、指针离开桌宠窗口或 4 秒超时后关闭；自定义桌宠错误态点击打开快捷气泡后仍发送 `Dismiss` 关闭该错误桌宠；完成状态停留 4 秒、取消停留 2 秒后关闭；单进程共享资源（实测 6 个自定义 Bot + 默认 Pi 共 7 窗口 RSS 约 172 MB）。
+  - 桌宠（内置于 `pibot-launcher` 同一 GPUI 进程，`--resident` 时启动）：轮询 `GET /api/pet/state`；默认内置 Bot `pi` 的透明桌宠窗口常驻（右下角、sticky/floating、不抢焦点），造型为山海经青鸟卡通吉祥物（蓝身、红冠赤首、黑目、橙喙橙脚、右后下方小尾扇，140×112 逻辑像素窗口；身体/冠羽/翅膀采用线性渐变、高光与柔影做立体化处理，尾羽由 Canvas 贝塞尔曲线绘制，几何比例与蓝→浅蓝→强调色轴向渐变按对比图 A/B/C/D 参考实现（高光、投影，分层羽型保留收尖羽端，A 绒簇尾为三瓣融合无内部描边），双翼位置同步对齐参考图以露出右后小尾扇；默认 Pi 固定为红冠蓝身、无配饰、A 型绒簇小尾，被 `pi` 唤醒的自定义 Bot 使用相同青鸟轮廓，但按 `avatar_color` 决定身体色（支持 hex 及 blue/indigo/green/emerald/lime/teal/sky/cyan/orange/amber/yellow/brown/red/pink/purple/violet/gray/slate 命名色），并以 `botId` 稳定哈希分配 4 种冠羽造型（Flame/Twin/Swept/Crown）、5 种配饰（围巾/领结/护目镜/挎包/花饰）、8 色强调色（自动避开与身体色过近的色值）以及按「形状×数量(1,2)」稳定随机的 4 种尾型（绒簇单羽/绒簇双羽/分层单羽/分层双羽，同 Bot 跨重启不变；分层羽型保留收尖羽片尾端），气泡强调、尾羽点缀与配饰同步配色；窗口顶部仅在非空闲/离线状态显示随状态变化的动作提示气泡（如“正在思考…”“等待批准：…”“完成啦 ✓”），空闲/离线时不显示气泡，并按状态播放程序化动画（待机呼吸/眨眼/偶尔抖翅/尾羽慢摆、运行振翅/交替脚步/环绕光点、审批举翅+脉冲环、完成弹跳、错误抖动+×眼、取消/离线垂翅闭眼等）；被 `pi` 通过 `ask_bot` / `task_spawn` / `assign_task` / `group_plan` 唤醒的自定义 Bot 动态出现新桌宠（同 Bot 多任务聚合，高优先级 `waiting_approval > error > running > waking > done`），按 Bot 名称/颜色展示并与默认桌宠左侧堆叠；直接与自定义 Bot 对话或 `send_to_bot` 不生成运行态桌宠。桌宠可拖动（4px 阈值内不动才视为点击）；左键点击按 `MouseDownEvent.click_count` 区分：单击调用 `pibot-toggle.sh show-quick [--session <id>]` 打开快捷气泡（自定义桌宠传递自身 `session_id`，默认桌宠跟随当前会话），双击（`click_count>=2`）调用 `show-full` 打开完整窗口；右键在 140×112 桌宠窗口内弹出上下文菜单（新对话 / 完整窗口 / 设置 / 隐藏），点击菜单项、指针离开桌宠窗口或 4 秒超时后关闭；自定义桌宠错误态点击打开快捷气泡后仍发送 `Dismiss` 关闭该错误桌宠；完成状态停留 4 秒、取消停留 2 秒后关闭；单进程共享资源（实测 6 个自定义 Bot + 默认 Pi 共 7 窗口 RSS 约 172 MB）。
+
+注：桌宠现已并入 `pibot-launcher` 同一进程；单击/双击/右键菜单不再启动 `pibot-toggle.sh` 或 `pibot-launcher` 子进程，而是通过进程内事件通道直接向同一 launcher 发送上述控制动作。
 
 ### 2.3 本地配置
 
@@ -191,7 +193,7 @@ source scripts/vision-worker.env.example  # 导出 PIBOT_VISION_* 后再启动/�
 
 ### 3.1 统一入口与便携单包
 
-`pibot` 是跨平台入口/监督器，职责包括单实例锁、启动 `pibot-platformd`（由其拉起 `agent-sidecar`）、启动 `pibot-pet`、按需控制 `pibot-launcher`、健康检查、日志写入 `logs/`、优雅停止以及登录自启动。Windows 下额外提供系统托盘、全局热键（`defaults.ui.hotkey`）和 `HKCU\...\Run` 自启动项。Linux/macOS 的快捷热键仍由桌面环境绑定到 `pibot toggle-quick`。
+`pibot` 是跨平台入口/监督器，职责包括单实例锁、启动 `pibot-platformd`（由其拉起 `agent-sidecar`）与常驻 `pibot-launcher --resident`（同一进程承载隐藏主窗、快捷/完整窗和桌宠多窗口）、按需控制该 UI、健康检查、日志写入 `logs/`、优雅停止以及登录自启动。Windows 下额外提供系统托盘、全局热键（`defaults.ui.hotkey`）和 `HKCU\...\Run` 自启动项。Linux/macOS 的快捷热键仍由桌面环境绑定到 `pibot toggle-quick`。
 
 ```bash
 # 构建全部二进制（workspace + UI 独立 workspace）
@@ -215,7 +217,7 @@ target/release/pibot-pack \
 ```text
 PiBot-<version>-<platform>-<arch>/
 ├─ pibot(.exe)
-├─ bin/{pibot-platformd,pibot-launcher,pibot-pet,agent-sidecar[,pibot-visiond]}(.exe)
+├─ bin/{pibot-platformd,pibot-launcher,agent-sidecar[,pibot-visiond]}(.exe)
 ├─ config/{config.json,sidecar.json}
 ├─ data/ logs/ models/
 ├─ licenses/{AGPLNC-1.0-LICENSE,sidecar-MITNC-1.0.txt}
@@ -231,11 +233,11 @@ PiBot-<version>-<platform>-<arch>/
 
 ```bash
 ./pibot                 # 启动并常驻监督器（Linux/macOS），或启动托盘监督器（Windows pibot.exe）
-./pibot status          # 查看 platformd / supervisor / pet 状态
+./pibot status          # 查看 platformd / supervisor / ui（launcher+pet）状态
 ./pibot doctor          # 检查配置、二进制、目录、进程、日志与保留策略；--json 可机读
 ./pibot toggle-quick    # 快捷气泡（桌面热键/桌宠单击也走这里）
 ./pibot show-full       # 完整窗口
-./pibot stop            # 优雅停止 launcher、pet、platformd 与 sidecar
+./pibot stop            # 优雅停止 UI（launcher+pet）、platformd 与 sidecar
 ./pibot install         # 写入 XDG autostart（Linux）或 HKCU Run（Windows）
 ./pibot uninstall
 ```
@@ -244,7 +246,7 @@ PiBot-<version>-<platform>-<arch>/
 
 Windows 构建需在 Windows 主机上安装 Rust MSVC 工具链与 Visual Studio C++ Build Tools，并单独构建 `agent-sidecar.exe`（当前 sidecar 工程未内置到主仓库）；跨平台 CI 会对 Linux/Windows 运行单元测试、`pibot-pack` 打包并通过对应平台的 `verify-package` 校验包结构、SHA-256 与 `pibot --version`。Windows 真实桌面上的托盘、全局热键、输入法、桌宠透明合成与窗口定位仍需在 Windows 会话中运行 `scripts\verify-windows.ps1 -Exercise` 并人工核对；本机（Linux x86_64）已完成 Linux release 打包与解压烟测。
 
-XFCE 集成：`pibot` 在 XFCE 会话启动/安装时自动把 `defaults.ui.hotkey`（默认 `$mod+Shift+p`）写入 `xfce4-keyboard-shortcuts` 自定义快捷键（命令指向当前 `pibot` 可执行文件与配置文件；`uninstall` 仅移除匹配项），并在 `xfwm4 /general/use_compositing` 关闭时启用合成器以消除桌宠黑底；`pibot-pet` 启动时也执行合成器检查，并在 XFCE 的 `placement_mode=center` 下用 `xdotool` 将自身窗口移至默认右下角/自定义位置并设置 `ABOVE`、`STICKY`、`SKIP_TASKBAR`、`SKIP_PAGER`。Linux 下需要 `xdotool` 与 `xfconf-query`（XFCE 自带）。
+XFCE 集成：`pibot` 在 XFCE 会话启动/安装时自动把 `defaults.ui.hotkey`（默认 `$mod+Shift+p`）写入 `xfce4-keyboard-shortcuts` 自定义快捷键（命令指向当前 `pibot` 可执行文件与配置文件；`uninstall` 仅移除匹配项），并在 `xfwm4 /general/use_compositing` 关闭时启用合成器以消除桌宠黑底；`pibot-launcher` 启动桌宠窗口时也执行合成器检查，并在 XFCE 的 `placement_mode=center` 下用 `xdotool` 将 `pibot-pet` 窗口移至默认右下角/自定义位置并设置 `ABOVE`、`STICKY`、`SKIP_TASKBAR`、`SKIP_PAGER`。Linux 下需要 `xdotool` 与 `xfconf-query`（XFCE 自带）。
 
 ## 4. UI 交互
 
@@ -264,8 +266,7 @@ XFCE 集成：`pibot` 在 XFCE 会话启动/安装时自动把 `defaults.ui.hotk
 `i3/pibot.conf` 提供配置片段：
 
 ```i3config
-exec --no-startup-id /home/myg133/Projects/agent-launcher/scripts/pibot-daemon.sh
-exec --no-startup-id /home/myg133/Projects/agent-launcher/scripts/pibot-pet.sh
+exec --no-startup-id /home/myg133/Projects/agent-launcher/target/release/pibot --config /home/myg133/Projects/agent-launcher/config.json
 for_window [class="pibot-launcher"] floating enable, border pixel 1
 for_window [class="pibot-pet"] floating enable, border none, sticky enable
 no_focus [class="pibot-pet"]
@@ -274,8 +275,7 @@ bindsym $mod+Shift+p exec --no-startup-id /home/myg133/Projects/agent-launcher/s
 
 注意：
 - 默认 i3 配置通常已把 `$mod+Shift+space` 绑定到 `floating toggle`；`i3/pibot.conf` 使用 `$mod+Shift+p` 避开冲突。若改用其他按键，请同步设置面板的 `ui.hotkey`（`config.json` 的 `defaults.ui.hotkey`）。
-- `scripts/pibot-toggle.sh`：默认动作 `toggle-quick`；也接受 `show-quick|show-full|new-quick|show-settings|hide [--session <id>]`。先通过 `pibot-launcher --ctl` 连接运行中实例的 launcher 控制 Unix socket（默认 `$HOME/.cache/pibot-launcher.sock`，可设 `PIBOT_LAUNCHER_SOCKET` 覆盖）切换快捷气泡/完整窗口/设置/新会话；未运行则按目标模式拉起 `--quick`/`--full`/`--settings`/`--new-session`。Linux X11 下若启动环境缺少 `XMODIFIERS`，脚本会从根窗口 `XIM_SERVERS` 自动补全（例如 `@im=fcitx`），保证 GPUI 的 XIM 输入法连接与切换正常。桌宠二进制名为 `pibot-pet`，不会干扰脚本对 `pibot-launcher` 的进程检测。
-- `scripts/pibot-pet.sh`：未运行则拉起 `ui/target/release/pibot-pet`；`for_window`/`no_focus` 使桌宠浮动、无边框、所有工作区可见且创建时不抢焦点；透明背景依赖合成器（当前 i3 配置已运行 `xcompmgr`）。
+- `scripts/pibot-toggle.sh`：默认动作 `toggle-quick`；也接受 `show-quick|show-full|new-quick|show-settings|hide [--session <id>]`。先通过 `pibot-launcher --ctl` 连接运行中实例的 launcher 控制 Unix socket（默认 `$HOME/.cache/pibot-launcher.sock`，可设 `PIBOT_LAUNCHER_SOCKET` 覆盖）切换快捷气泡/完整窗口/设置/新会话；未运行则按目标模式拉起 `--quick`/`--full`/`--settings`/`--new-session`。Linux X11 下若启动环境缺少 `XMODIFIERS`，脚本会从根窗口 `XIM_SERVERS` 自动补全（例如 `@im=fcitx`），保证 GPUI 的 XIM 输入法连接与切换正常。桌宠作为 `pibot-launcher` 的 `pibot-pet` 窗口存在（`--resident` 常驻），不再有独立的 `pibot-pet` 进程或启动脚本；`for_window`/`no_focus` 规则仍按 `WM_CLASS=pibot-pet` 生效。
 - 已在真实 i3 4.25.1 会话与隔离 Xvfb+i3 验证 UI 启动、在线连接、手动四边/四角缩放、`pibot-toggle.sh` 显示/隐藏循环；`for_window` 浮动/scratchpad 规则（旧配置含 `move scratchpad` 时 launcher 启动线程自动 `scratchpad show` 并 `xdotool windowactivate`；新配置去掉初始 move scratchpad，隐藏时才显式移动）；嵌套 `Xephyr` 真实 i3 验证了 680×460 窗口（96 DPI 下）；真实 i3 高 DPI 面板（约 166 DPI）下 GPUI 自动按约 1.75 缩放，逻辑 680×460 对应物理约 1190×805。真实 i3 下验证了桌宠窗口 `_NET_WM_STATE_STICKY`/floating/不抢焦点、透明合成、单击快捷气泡、双击完整窗口、右键菜单（设置/隐藏/完整窗口）、拖动移动位置、默认 Bot 与动态自定义 Bot 双窗口及取消后自动关闭；隔离 i3 下验证快捷气泡定位在桌宠上方不遮挡、`show-quick`/`show-full` 切换、`Esc`/失焦收起、完整窗口恢复原位置和热键启动。
 - 当前本机 `~/.config/i3/config` 已加入 `include /home/myg133/Projects/agent-launcher/i3/pibot.conf`，保留原 `$mod+Shift+space floating toggle` 绑定；修改前备份在 `~/.config/i3/config.bak.pibot-20261219`，桌宠规则更新前另备份 `~/.config/i3/config.bak.pibot-pet-20261220`。`config.json` 已配置 `sidecar.spawn=true`、`defaults.runtime.engine=pi` 与 `ui.hotkey=$mod+Shift+p`，`sidecar.json` 由 `sidecar.example.json` 生成；已在真实 i3 下验证热键弹出/隐藏与 platformd 自动拉起 sidecar（本次启动的 launcher 隐藏于 scratchpad）。
 
@@ -331,7 +331,7 @@ python3 e2e/test_platformd.py
 - 本地回环远程配对/命令、ACP 服务端与外部 mock agent、聊天搜索/导出/导入/脱敏日志、远程 MCP 与沙箱 stdio MCP；
 - 回环强制校验、`apiToken` 管理鉴权、计算机本地 stub 适配器（`PIBOT_COMPUTER_BACKEND`）、`background.recoverOnStart` 启动自动恢复、多系统沙箱/PTY/桌面适配器协议（`PIBOT_SANDBOX_ADAPTER_CMD`、`PIBOT_COMPUTER_ADAPTER_CMD`、seatbelt/cmd/PowerShell、Wayland `grim`）。
 
-当前测试数：`test_platformd.py` **62/62 OK**（新增会话工作区 `workdir`/`workLocations` 权限与保留策略清理验证；覆盖 sidecar v2.1 引擎能力代理/刷新与 profile 能力字段、`agentSessionId` 绑定、token 透传、视觉检测器管线、持久 worker 复用/崩溃恢复/空闲退出、真实 Rust ONNX `pibot-visiond`+YOLOv8n 桌面检测（Xvfb 显示 `bus.jpg`，断言检出 `bus`/`person`、worker 复用、pointer 点击与元数据）、YOLO11n/RF-DETR nano int8/OmniParser icon_detect/PP-OCRv4/组合 worker 实测、OmniParser 作为 aux 与 YOLO+OCR 合并输出、模型目录/安装/开关自动下载（勾选新模型不自动下载）与自动 detector 配置，截图过期保留清理与 engine-raw pi usage 回填；`cargo test` 后端 17 项、supervisor 3 项、`visiond` 2 项、UI 23+8 项）（含跨 OS 沙箱/PTY/桌面适配器协议场景、会话删除/执行过程/思考流场景，以及 X11 CUA 窗口/区域截图与新鲜度、拖拽/组合键、list_apps、应用规则、步骤脱敏、运行停止、AT-SPI 元素树/setValue/batch/密码框拒绝、前台审批 `foreground:<tool>` 非阻塞回调/once/session 作用域/拒绝/自动续跑与 allow_run、暂停阻塞与继续、暂停中停止、急停全部、用户活动等待与单前台锁、ask_user 选项/自由文本/人工接管 continue/skip、隐藏窗口自动 handoff continue 重试/skip/stop 取消场景；Xvfb 缺失时 X11 项自动跳过；沙箱断言在 bwrap 可用时启用；浏览器项需要 Chromium；Office PDF 项需要 poppler；JS 运行时项需要 node/bun/deno）；`cargo test --offline --workspace` **22 项通过**（contracts 2 + supervisor 3 + platformd 17）；UI 单测 **23+8 项 OK**（launcher 23 + pet 8）。
+当前测试数：`test_platformd.py` **62/62 OK**（新增会话工作区 `workdir`/`workLocations` 权限与保留策略清理验证；覆盖 sidecar v2.1 引擎能力代理/刷新与 profile 能力字段、`agentSessionId` 绑定、token 透传、视觉检测器管线、持久 worker 复用/崩溃恢复/空闲退出、真实 Rust ONNX `pibot-visiond`+YOLOv8n 桌面检测（Xvfb 显示 `bus.jpg`，断言检出 `bus`/`person`、worker 复用、pointer 点击与元数据）、YOLO11n/RF-DETR nano int8/OmniParser icon_detect/PP-OCRv4/组合 worker 实测、OmniParser 作为 aux 与 YOLO+OCR 合并输出、模型目录/安装/开关自动下载（勾选新模型不自动下载）与自动 detector 配置，截图过期保留清理与 engine-raw pi usage 回填；`cargo test` 后端 17 项、supervisor 3 项、`visiond` 2 项、UI 23+8 项）（含跨 OS 沙箱/PTY/桌面适配器协议场景、会话删除/执行过程/思考流场景，以及 X11 CUA 窗口/区域截图与新鲜度、拖拽/组合键、list_apps、应用规则、步骤脱敏、运行停止、AT-SPI 元素树/setValue/batch/密码框拒绝、前台审批 `foreground:<tool>` 非阻塞回调/once/session 作用域/拒绝/自动续跑与 allow_run、暂停阻塞与继续、暂停中停止、急停全部、用户活动等待与单前台锁、ask_user 选项/自由文本/人工接管 continue/skip、隐藏窗口自动 handoff continue 重试/skip/stop 取消场景；Xvfb 缺失时 X11 项自动跳过；沙箱断言在 bwrap 可用时启用；浏览器项需要 Chromium；Office PDF 项需要 poppler；JS 运行时项需要 node/bun/deno）；`cargo test --offline --workspace` **22 项通过**（contracts 2 + supervisor 3 + platformd 17）；UI 单测 **29 项 OK**（launcher 与内置桌宠合并为单个 `pibot-launcher` 测试目标）。
 
 `cargo check --offline`、`cargo build --release --offline`、`cargo check --manifest-path ui/Cargo.toml --offline` 均通过；`visiond` 已用真实模型验证：YOLOv8n（`bus`+`person`、Xvfb 桌面 1024×768 检出 `bus`/`person` 并走 platformd pointer）、YOLO11n（`bus` 0.939 + `person`×3）、RF-DETR nano int8（`bus` 0.944 + `person`×4）、OmniParser icon_detect（合成 UI 图检出 4 个 `icon`）、PP-OCRv4（英文合成界面 `SaveFileEdit`/`Open Settings Cancel` 与中文合成图 `保存取消设置`）、YOLO11n+OCR 合并模式；模型管理 API 已验证本地 HTTP 下载/SHA-256 校验/安装、开关开启自动安装 ppocrv4、自动生成 `yolo11n+ppocrv4` worker 命令并完成真实 `screen_detect`、关闭开关回收 worker；真实 sidecar E2E 场景 `normal`/`settings`/`tool`/`missing`/`schema`/`cancel`/`mcp`/`sse`/`sse_cancel`/`attachments` 全部 PASS。OmniParser icon_caption（1.03GiB+）及 grounding VLM 超过 500MiB 阈值暂未接入（见 2.1 模型说明）。
 
@@ -364,10 +364,10 @@ UI 已实测（release 构建，X11/XFCE 会话）：窗口创建与 680×460 �
 │       ├── chat/{shell,tasks,plans,bars,approvals,composer}.rs
 │       ├── hub/{shell,agent,handlers,proposals}.rs
 │       ├── settings/{shell,rules,security,runtime,vision,sandbox,policy,ui,advanced}.rs
-│       └── bin/pibot-pet.rs + bin/pet/{mod,state,motion,paint,view,window}.rs
+│       └── pet/{mod,state,motion,paint,view,window,tests}.rs
 ├── e2e/
 │   ├── run-e2e.sh                     # 真实 sidecar 冒烟
-│   ├── test_platformd.py              # stub sidecar 集成测试（58 项）
+│   ├── test_platformd.py              # stub sidecar 集成测试（62 项）
 │   ├── mcp_test_server.py             # MCP stdio 测试服务器
 │   ├── mcp_bridge_probe.py            # sidecar MCP 工具桥 E2E 探针
 │   ├── acp_mock_agent.py              # 本地 ACP mock agent
@@ -376,7 +376,6 @@ UI 已实测（release 构建，X11/XFCE 会话）：窗口创建与 680×460 �
 ├── scripts/
 │   ├── pibot-daemon.sh
 │   ├── pibot-toggle.sh
-│   ├── pibot-pet.sh
 │   ├── pibot-emergency-stop.sh        # 急停全部电脑操作（API/脚本/i3 热键）
 │   ├── pibot-toggle.ps1              # Windows 启动/切换脚本
 │   ├── pibot-daemon.ps1              # Windows 守护进程启动脚本

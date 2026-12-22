@@ -53,6 +53,7 @@ pub(crate) struct LaunchOptions {
     pub(crate) session_id: Option<String>,
     pub(crate) new_session: bool,
     pub(crate) show_settings: bool,
+    pub(crate) resident: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

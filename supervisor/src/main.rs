@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::process::Child;
 use std::time::{Duration, Instant};
 
-const HELP: &str = "PiBot Launcher supervisor\n\nUsage:\n  pibot [start] [--config PATH]     start resident supervisor, platformd and pet\n  pibot doctor [--json]             diagnose installation, services, logs and config\n  pibot toggle-quick [--session ID] toggle quick chat bubble\n  pibot show-quick | show-full | new-quick | show-settings | hide\n  pibot quit                        ask launcher process to exit\n  pibot stop                        stop supervisor, platformd, launcher and pet\n  pibot status                      show service status\n  pibot install | uninstall         enable or disable login autostart\n  pibot --version";
+const HELP: &str = "PiBot Launcher supervisor\n\nUsage:\n  pibot [start] [--config PATH]     start resident supervisor, platformd and integrated UI/pet\n  pibot doctor [--json]             diagnose installation, services, logs and config\n  pibot toggle-quick [--session ID] toggle quick chat bubble\n  pibot show-quick | show-full | new-quick | show-settings | hide\n  pibot quit                        ask launcher process to exit\n  pibot stop                        stop supervisor, platformd and integrated UI/pet\n  pibot status                      show service status\n  pibot install | uninstall         enable or disable login autostart\n  pibot --version";
 
 fn run_supervisor(layout: &Layout) -> Result<(), String> {
     platform::reset_stop_flag();
@@ -42,9 +42,9 @@ fn run_supervisor(layout: &Layout) -> Result<(), String> {
     #[cfg(windows)]
     windows::spawn_tray(layout.clone());
     let mut platformd_child: Option<Child> = None;
-    let mut pet_child: Option<Child> = None;
+    let mut ui_child: Option<Child> = None;
     let mut platform_retry_at = Instant::now();
-    let mut pet_retry_at = Instant::now();
+    let mut ui_retry_at = Instant::now();
     let mut last_health = false;
     while !platform::stop_requested() {
         if let Some(child) = platformd_child.as_mut() {
@@ -80,41 +80,44 @@ fn run_supervisor(layout: &Layout) -> Result<(), String> {
                 }
             }
         }
-        if let Some(child) = pet_child.as_mut() {
+        if let Some(child) = ui_child.as_mut() {
             match child.try_wait() {
                 Ok(Some(status)) => {
-                    service::log_line(layout, &format!("pet 已退出: {status}"));
-                    pet_child = None;
-                    platform::remove_pid(&layout.pid_file("pet"));
-                    pet_retry_at = Instant::now() + Duration::from_secs(1);
+                    service::log_line(layout, &format!("UI 已退出: {status}"));
+                    ui_child = None;
+                    platform::remove_pid(&layout.pid_file("ui"));
+                    ui_retry_at = Instant::now() + Duration::from_secs(1);
                 }
                 Ok(None) => {}
                 Err(error) => {
-                    service::log_line(layout, &format!("检查 pet 状态失败: {error}"));
+                    service::log_line(layout, &format!("检查 UI 状态失败: {error}"));
                 }
             }
         }
-        if pet_child.is_none()
+        if ui_child.is_none()
             && healthy
-            && !service::pet_running_from_pidfile(layout)
-            && Instant::now() >= pet_retry_at
+            && !service::ui_running_from_pidfile(layout)
+            && Instant::now() >= ui_retry_at
         {
-            match service::start_pet_once(layout) {
+            match service::start_ui_once(layout) {
                 Ok(child) => {
-                    service::log_line(layout, &format!("pet 已启动 pid={}", child.id()));
-                    pet_child = Some(child);
-                    pet_retry_at = Instant::now();
+                    service::log_line(
+                        layout,
+                        &format!("UI（launcher + pet）已启动 pid={}", child.id()),
+                    );
+                    ui_child = Some(child);
+                    ui_retry_at = Instant::now();
                 }
                 Err(error) => {
-                    service::log_line(layout, &format!("启动 pet 失败: {error}"));
-                    pet_retry_at = Instant::now() + Duration::from_secs(1);
+                    service::log_line(layout, &format!("启动 UI 失败: {error}"));
+                    ui_retry_at = Instant::now() + Duration::from_secs(1);
                 }
             }
         }
         std::thread::sleep(Duration::from_millis(350));
     }
     service::log_line(layout, "正在停止服务");
-    service::stop_services(layout, platformd_child, pet_child);
+    service::stop_services(layout, platformd_child, ui_child);
     platform::remove_pid(&supervisor_pid_path);
     service::log_line(layout, "supervisor 已停止");
     Ok(())

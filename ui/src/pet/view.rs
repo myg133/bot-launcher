@@ -13,12 +13,14 @@ use super::state::{
     badge_content, bubble_message, color_luminance, mix_color, state_accent, BotIdentity,
     PetEvent, PetInfo, VisualState, ANIMATION_TICK_MS, FONT_UI,
 };
-use super::window::control_launcher;
+use crate::types::{ControlAction, ControlRequest};
+use crate::worker::Event as LauncherEvent;
 
 pub(crate) struct PetView {
     pub(crate) info: PetInfo,
     pub(crate) is_default: bool,
     events: Sender<PetEvent>,
+    control_tx: Sender<LauncherEvent>,
     pub(crate) frame: u64,
     press_origin: Option<gpui::Point<gpui::Pixels>>,
     press_click_count: usize,
@@ -32,6 +34,7 @@ impl PetView {
         info: PetInfo,
         is_default: bool,
         events: Sender<PetEvent>,
+        control_tx: Sender<LauncherEvent>,
         cx: &mut Context<Self>,
     ) -> Self {
         cx.spawn(async move |this, cx| {
@@ -53,6 +56,7 @@ impl PetView {
             info,
             is_default,
             events,
+            control_tx,
             frame: 0,
             press_origin: None,
             press_click_count: 0,
@@ -125,9 +129,9 @@ impl PetView {
             self.info.session_id.clone()
         };
         if click_count >= 2 {
-            control_launcher("show-full", session_id.as_deref());
+            self.send_control(ControlAction::ShowFull, session_id.clone());
         } else {
-            control_launcher("show-quick", session_id.as_deref());
+            self.send_control(ControlAction::ShowQuick, session_id.clone());
         }
         if !self.is_default
             && VisualState::from_raw(&self.info.state) == VisualState::Error
@@ -152,6 +156,13 @@ impl PetView {
             self.menu_until_frame = self.frame.saturating_add(50);
         }
         cx.notify();
+    }
+
+    fn send_control(&self, action: ControlAction, session_id: Option<String>) {
+        let _ = self.control_tx.send(LauncherEvent::Control(ControlRequest {
+            action,
+            session_id,
+        }));
     }
 
     fn pet_menu_item(
@@ -213,7 +224,7 @@ impl PetView {
                 cx,
                 |this, _, _, cx| {
                     this.menu_open = false;
-                    control_launcher("new-quick", None);
+                    this.send_control(ControlAction::NewQuick, None);
                     cx.notify();
                 },
             ))
@@ -223,7 +234,7 @@ impl PetView {
                 cx,
                 move |this, _, _, cx| {
                     this.menu_open = false;
-                    control_launcher("show-full", session_full.as_deref());
+                    this.send_control(ControlAction::ShowFull, session_full.clone());
                     cx.notify();
                 },
             ))
@@ -233,7 +244,7 @@ impl PetView {
                 cx,
                 |this, _, _, cx| {
                     this.menu_open = false;
-                    control_launcher("show-settings", None);
+                    this.send_control(ControlAction::ShowSettings, None);
                     cx.notify();
                 },
             ))
@@ -243,7 +254,7 @@ impl PetView {
                 cx,
                 |this, _, _, cx| {
                     this.menu_open = false;
-                    control_launcher("hide", None);
+                    this.send_control(ControlAction::Hide, None);
                     cx.notify();
                 },
             ));

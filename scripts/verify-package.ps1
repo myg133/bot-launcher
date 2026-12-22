@@ -40,7 +40,6 @@ $required = @(
     "config\sidecar.json",
     "bin\pibot-platformd.exe",
     "bin\pibot-launcher.exe",
-    "bin\pibot-pet.exe",
     "SHA256SUMS"
 )
 foreach ($relative in $required) {

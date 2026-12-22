@@ -114,11 +114,6 @@ impl Layout {
             .ok_or_else(|| "未找到 pibot-launcher 可执行文件（bin/ 或开发构建目录）".to_string())
     }
 
-    pub fn pet_bin(&self) -> Result<PathBuf, String> {
-        self.resolve_bin("pibot-pet", "PIBOT_PET_BIN", true)
-            .ok_or_else(|| "未找到 pibot-pet 可执行文件（bin/ 或开发构建目录）".to_string())
-    }
-
     pub fn ensure_dirs(&self) -> Result<(), String> {
         std::fs::create_dir_all(&self.data_dir)
             .map_err(|error| format!("无法创建数据目录 {}: {error}", self.data_dir.display()))?;

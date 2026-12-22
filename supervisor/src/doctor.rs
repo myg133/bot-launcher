@@ -94,14 +94,6 @@ pub fn run_doctor(layout: &Layout, json_output: bool) -> i32 {
             .map(|path| path.display().to_string())
             .unwrap_or_else(|error| error),
     ));
-    checks.push(check(
-        "pet",
-        layout.pet_bin().is_ok(),
-        layout
-            .pet_bin()
-            .map(|path| path.display().to_string())
-            .unwrap_or_else(|error| error),
-    ));
     let config_dir = layout
         .config_path
         .parent()
@@ -187,16 +179,16 @@ pub fn run_doctor(layout: &Layout, json_output: bool) -> i32 {
     });
     let supervisor_pid = crate::platform::read_pid(&layout.pid_file("supervisor"))
         .filter(|pid| crate::platform::process_alive(*pid));
-    let pet_pid = crate::platform::read_pid(&layout.pid_file("pet"))
+    let ui_pid = crate::platform::read_pid(&layout.pid_file("ui"))
         .filter(|pid| crate::platform::process_alive(*pid));
     checks.push(match supervisor_pid {
         Some(pid) => check("supervisor-process", true, format!("pid={pid}")),
         None => warn("supervisor-process", "not running"),
     });
-    checks.push(match pet_pid {
-        Some(pid) => check("pet-process", true, format!("pid={pid}")),
-        None if !healthy => check("pet-process", true, "not required while offline"),
-        None => warn("pet-process", "not running"),
+    checks.push(match ui_pid {
+        Some(pid) => check("ui-process", true, format!("pid={pid} (launcher + pet)")),
+        None if !healthy => check("ui-process", true, "not required while offline"),
+        None => warn("ui-process", "not running"),
     });
     let retention = config.get("retention").cloned().unwrap_or_else(|| json!({}));
     checks.push(Check {

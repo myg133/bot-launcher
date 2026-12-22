@@ -8,6 +8,13 @@
 
 ### 1. 构建与验证结果
 
+- 本轮桌宠并入单 UI 进程：
+  - `ui/src/bin/pibot-pet.rs` 独立二进制与 `scripts/pibot-pet.sh` 已移除；`ui/src/bin/pet/*` 迁入 `ui/src/pet/`，桌宠测试并入唯一 `pibot-launcher` 测试目标（launcher + 内置 pet 共 29 项）。
+  - `pibot-launcher` 新增 `--resident` 模式：单个 GPUI 应用同时创建隐藏主窗（`focus=false`、最小化/Iconic）与默认/自定义桌宠窗口（`WM_CLASS=pibot-pet`，140×112 透明窗）；桌宠点击、双击与右键菜单通过共享事件通道直接发送 `ControlAction`，不再 spawn launcher/控制进程；`--quick`/`--full` 等普通启动也内置桌宠窗口；重复 `--resident` 启动直接退出，避免弹出完整窗。
+  - supervisor 不再启动 `pibot-pet`：启动并监控 `pibot-launcher --resident`（`ui.pid` / `ui.log`），`ensure_services` 与控制命令改用 `pibot-launcher --ctl` 轮询等待控制 socket；`pibot status` 显示 `ui: running pid=... (launcher + pet)`，`pibot doctor` 改为 `ui-process` 检查；停止 supervisor/UI 会同时关闭桌宠。`pibot-pack` 核心包不再包含 `pibot-pet` 二进制（包内 `bin/` 仅 `pibot-platformd`、`pibot-launcher`、`agent-sidecar` 及可选 `pibot-visiond`），`verify-package.sh`/`verify-package.ps1` 同步移除要求。
+  - `i3/pibot.conf` 改为启动 `pibot` supervisor，不再执行独立桌宠脚本；`for_window`/`no_focus` 仍按 `WM_CLASS=pibot-pet` 管理同进程桌宠窗口。
+  - 验证：`cargo check --offline --workspace`、UI check、`cargo test --offline --workspace` 22 项、UI **29 项**通过；release 重建；Linux 包 `dist/PiBot-0.1.0-linux-x64.zip` **15,206,865 bytes**（SHA-256 `28f39f29...45a3bac0`），`verify-package.sh` 通过；隔离 Xvfb + XFWM 实测打包目录：仅 supervisor/platformd/`pibot-launcher --resident` 常驻进程，无 `pibot-pet` 进程，主窗隐藏且 `pibot-pet` 窗口可见，单击桌宠呼出 420×340 快捷窗，`show-quick`/`hide` 正常（隐藏后桌宠保留），`stop` 后 UI 与桌宠窗口同时消失，`pibot doctor --json` 的 `ui-process` 为 ok；live XFCE 已重启到合并版本（supervisor `455733`、platformd `455750`、sidecar `455763`、由 supervisor 管理的 `pibot-launcher --resident` `455822`，主窗隐藏，桌宠窗口 `75497487` 可见）。
+
 - 本轮工作区 UI、运行时降频/清理与便携包增强：
   - 会话工作区：`GET /api/sessions/{id}` 增加 `workLocations`；UI 模型解析 `WorkLocationInfo`，完整窗口输入区底部「工作区」按钮和左侧会话右键「工作目录与工作位置…」进入工作区编辑页；支持保存主工作目录、留空恢复默认、添加/移除附加工作位置并切换只读，保存后通过现有会话 API 持久化并刷新。隔离 Xvfb + 真实 release platformd 实测打开编辑页、移除位置、添加位置、保存新工作目录并验证 `PATCH /api/sessions`、`POST /api/sessions/{id}/work-locations`、`DELETE /api/work-locations/{id}` 生效。
   - UI/worker 降频：`Launcher` 跟踪窗口激活与隐藏状态，事件循环间隔在可见活跃 45ms、可见失焦 120ms、隐藏 160ms 间切换；worker 接收 `SetWindowState`，隐藏且空闲 3000ms、隐藏且活跃 500ms 轮询，重新显示立即刷新；新增 `poll_delay_throttles_hidden_idle_windows` 单测。

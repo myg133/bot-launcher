@@ -38,7 +38,6 @@ required=(
   config/sidecar.json
   bin/pibot-platformd
   bin/pibot-launcher
-  bin/pibot-pet
   SHA256SUMS
 )
 for file in "${required[@]}"; do
