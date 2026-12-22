@@ -173,6 +173,7 @@ impl Launcher {
                 width,
                 height,
                 scale,
+                pet_enabled: self.pet_enabled,
             },
             sandbox: model::SandboxSettings {
                 mode: self.sandbox_mode.clone(),

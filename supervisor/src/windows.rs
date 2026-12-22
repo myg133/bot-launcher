@@ -25,6 +25,7 @@ const MENU_FULL: usize = 102;
 const MENU_SETTINGS: usize = 103;
 const MENU_DATA: usize = 104;
 const MENU_EXIT: usize = 105;
+const MENU_PET: usize = 106;
 
 struct TrayContext {
     layout: Layout,
@@ -65,6 +66,7 @@ fn dispatch_menu(id: usize) {
         MENU_QUICK => spawn_action(layout, "toggle-quick"),
         MENU_FULL => spawn_action(layout, "show-full"),
         MENU_SETTINGS => spawn_action(layout, "show-settings"),
+        MENU_PET => spawn_action(layout, "toggle-pet"),
         MENU_DATA => {
             let _ = layout.ensure_dirs();
             let _ = std::process::Command::new("explorer.exe")
@@ -84,11 +86,13 @@ unsafe fn show_menu(hwnd: HWND) {
     let quick = wide("快捷对话");
     let full = wide("完整窗口");
     let settings = wide("设置");
+    let pet = wide("切换桌宠");
     let data = wide("打开数据目录");
     let exit = wide("退出 PiBot");
     AppendMenuW(menu, MF_STRING, MENU_QUICK, quick.as_ptr());
     AppendMenuW(menu, MF_STRING, MENU_FULL, full.as_ptr());
     AppendMenuW(menu, MF_STRING, MENU_SETTINGS, settings.as_ptr());
+    AppendMenuW(menu, MF_STRING, MENU_PET, pet.as_ptr());
     AppendMenuW(menu, MF_STRING, MENU_DATA, data.as_ptr());
     AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
     AppendMenuW(menu, MF_STRING, MENU_EXIT, exit.as_ptr());

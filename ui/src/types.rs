@@ -37,6 +37,9 @@ pub(crate) enum ControlAction {
     ShowFull,
     NewQuick,
     ShowSettings,
+    ShowPet,
+    HidePet,
+    TogglePet,
     Hide,
     Quit,
 }

@@ -7,6 +7,7 @@ impl Launcher {
         control_listener: ipc::ControlListener,
         event_tx: Sender<Event>,
         event_rx: std::sync::mpsc::Receiver<Event>,
+        pet_control_tx: mpsc::Sender<pet::PetControl>,
         cx: &mut Context<Self>,
     ) -> Self {
         let resident = initial.resident;
@@ -95,6 +96,7 @@ impl Launcher {
 
         let mut launcher = Self {
             cmd_tx,
+            pet_control_tx,
             snapshot: Snapshot::default(),
             msg_input,
             question_input,
@@ -111,6 +113,9 @@ impl Launcher {
             engine: String::new(),
             sandbox_mode: "auto".into(),
             ui_scale: 1.0,
+            pet_enabled: true,
+            pet_synced: false,
+            pet_user_override: None,
             show_advanced_settings: false,
             show_all_tools: false,
             show_category_permissions: false,
@@ -326,6 +331,7 @@ impl Launcher {
                 Event::Saved(Ok(payload)) => {
                     self.settings_error = None;
                     self.settings_notice = Some("设置已保存".into());
+                    self.pet_user_override = None;
                     self.snapshot.settings = Some(payload.clone());
                     self.apply_settings_payload(&payload, cx);
                     if self.show_hub && self.hub_tab == HubTab::Agent {
@@ -341,6 +347,14 @@ impl Launcher {
                     }
                     self.settings_notice = None;
                     self.settings_error = Some(error);
+                }
+                Event::PetSaved(Ok(())) => {
+                    self.pet_user_override = None;
+                    self.action_error = None;
+                }
+                Event::PetSaved(Err(error)) => {
+                    self.pet_user_override = None;
+                    self.action_error = Some(format!("保存桌宠开关失败：{error}"));
                 }
                 Event::ActionError(error) => {
                     if let Some(text) = self.pending_send.take() {
@@ -558,6 +572,9 @@ impl Launcher {
             self.settings_notice =
                 Some("检测到配置已更新，可点击「重新读取」载入最新值".into());
         }
+        if !self.pet_synced {
+            self.apply_pet_enabled(self.pet_enabled);
+        }
         if self.snapshot.selected_id != snapshot.selected_id {
             self.renaming = false;
             self.rename_id = None;
@@ -652,6 +669,9 @@ impl Launcher {
         self.sandbox_mode = settings.sandbox.mode;
         self.sandbox_network = settings.sandbox.network;
         self.ui_scale = settings.ui.scale;
+        if self.pet_user_override.is_none() {
+            self.apply_pet_enabled(settings.ui.pet_enabled);
+        }
         if self.ui_scale.is_finite() && (0.75..=1.5).contains(&self.ui_scale) {
             self.pending_scale = Some(self.ui_scale);
         }
@@ -682,6 +702,21 @@ impl Launcher {
             }
         }
         self.settings_loaded = true;
+    }
+
+    pub(crate) fn apply_pet_enabled(&mut self, enabled: bool) {
+        self.pet_enabled = enabled;
+        self.pet_synced = true;
+        let _ = self
+            .pet_control_tx
+            .send(pet::PetControl::SetEnabled(enabled));
+    }
+
+    pub(crate) fn set_pet_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.apply_pet_enabled(enabled);
+        self.pet_user_override = Some(enabled);
+        let _ = self.cmd_tx.send(Command::SetPetEnabled(enabled));
+        cx.notify();
     }
 
     pub(crate) fn event_loop_delay(&self) -> Duration {
@@ -935,6 +970,12 @@ impl Launcher {
                 self.pending_focus_input = false;
                 self.reload_settings_on_next_snapshot = true;
                 let _ = self.cmd_tx.send(Command::RefreshSettings);
+            }
+            ControlAction::ShowPet => self.set_pet_enabled(true, cx),
+            ControlAction::HidePet => self.set_pet_enabled(false, cx),
+            ControlAction::TogglePet => {
+                let enabled = !self.pet_enabled;
+                self.set_pet_enabled(enabled, cx);
             }
             ControlAction::Hide => self.hide_from_control(cx),
             ControlAction::Quit => {

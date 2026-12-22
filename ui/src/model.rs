@@ -155,6 +155,10 @@ fn default_ui_scale() -> f32 {
     1.0
 }
 
+fn default_pet_enabled() -> bool {
+    true
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct UiSettings {
@@ -166,6 +170,8 @@ pub struct UiSettings {
     pub height: u32,
     #[serde(default = "default_ui_scale")]
     pub scale: f32,
+    #[serde(default = "default_pet_enabled")]
+    pub pet_enabled: bool,
 }
 
 impl Default for UiSettings {
@@ -175,6 +181,7 @@ impl Default for UiSettings {
             width: 0,
             height: 0,
             scale: default_ui_scale(),
+            pet_enabled: default_pet_enabled(),
         }
     }
 }

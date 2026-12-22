@@ -201,6 +201,9 @@ pub(crate) fn parse_control_action(raw: &str) -> Result<ControlAction, String> {
         "show-full" | "full" => Ok(ControlAction::ShowFull),
         "new-quick" | "new" => Ok(ControlAction::NewQuick),
         "show-settings" | "settings" => Ok(ControlAction::ShowSettings),
+        "show-pet" | "pet-show" => Ok(ControlAction::ShowPet),
+        "hide-pet" | "pet-hide" => Ok(ControlAction::HidePet),
+        "toggle-pet" | "pet" => Ok(ControlAction::TogglePet),
         "hide" => Ok(ControlAction::Hide),
         "quit" | "exit" => Ok(ControlAction::Quit),
         other => Err(format!("未知控制命令: {other}")),
@@ -221,6 +224,9 @@ fn encode_request(request: &ControlRequest) -> String {
         ControlAction::ShowFull => "show-full",
         ControlAction::NewQuick => "new-quick",
         ControlAction::ShowSettings => "show-settings",
+        ControlAction::ShowPet => "show-pet",
+        ControlAction::HidePet => "hide-pet",
+        ControlAction::TogglePet => "toggle-pet",
         ControlAction::Hide => "hide",
         ControlAction::Quit => "quit",
     };
@@ -520,6 +526,19 @@ fn pet_bounds_at(cursor_x: i32, cursor_y: i32) -> Option<(i32, i32, i32, i32)> {
     fallback
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn fallback_pet_rect(screen_w: i32, screen_h: i32, scale: f32) -> (i32, i32, i32, i32) {
+    let width = (crate::pet::state::PET_WINDOW_W * scale).round() as i32;
+    let height = (crate::pet::state::PET_WINDOW_H * scale).round() as i32;
+    let margin = (crate::pet::state::PET_MARGIN * scale).round() as i32;
+    (
+        screen_w - margin - width,
+        screen_h - margin - height,
+        width,
+        height,
+    )
+}
+
 #[cfg(target_os = "linux")]
 fn place_window_x11(
     id: String,
@@ -563,7 +582,8 @@ fn place_window_x11(
             .unwrap_or_default();
         let cursor_x = cursor.get("X").copied().unwrap_or(screen_w - 120);
         let cursor_y = cursor.get("Y").copied().unwrap_or(screen_h - 120);
-        let pet = pet_bounds_at(cursor_x, cursor_y);
+        let pet = pet_bounds_at(cursor_x, cursor_y)
+            .or_else(|| Some(fallback_pet_rect(screen_w, screen_h, scale)));
         let anchor_x = match pet {
             Some((x, _, w, _)) => x + w / 2,
             None => cursor_x,
@@ -639,12 +659,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn fallback_pet_rect_stays_in_bottom_right() {
+        let (x, y, w, h) = fallback_pet_rect(1280, 800, 1.0);
+        assert_eq!((w, h), (140, 112));
+        assert_eq!((x, y), (1118, 666));
+    }
+
+    #[test]
     fn control_protocol_roundtrip_parses_modes_and_sessions() {
         assert_eq!(parse_control_action("toggle").unwrap(), ControlAction::ToggleQuick);
         assert_eq!(parse_control_action("show-quick").unwrap(), ControlAction::ShowQuick);
         assert_eq!(parse_control_action("show-full").unwrap(), ControlAction::ShowFull);
         assert_eq!(parse_control_action("new").unwrap(), ControlAction::NewQuick);
         assert_eq!(parse_control_action("settings").unwrap(), ControlAction::ShowSettings);
+        assert_eq!(parse_control_action("show-pet").unwrap(), ControlAction::ShowPet);
+        assert_eq!(parse_control_action("hide-pet").unwrap(), ControlAction::HidePet);
+        assert_eq!(parse_control_action("toggle-pet").unwrap(), ControlAction::TogglePet);
         assert_eq!(parse_control_action("hide").unwrap(), ControlAction::Hide);
         assert_eq!(parse_control_action("quit").unwrap(), ControlAction::Quit);
         assert!(parse_control_action("unknown").is_err());

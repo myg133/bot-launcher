@@ -56,6 +56,7 @@ actions!(pibot_launcher, [HideWindow, EmergencyStopComputer]);
 
 struct Launcher {
     cmd_tx: Sender<Command>,
+    pet_control_tx: mpsc::Sender<pet::PetControl>,
     snapshot: Snapshot,
     msg_input: Entity<TextInput>,
     question_input: Entity<TextInput>,
@@ -72,6 +73,9 @@ struct Launcher {
     engine: String,
     sandbox_mode: String,
     ui_scale: f32,
+    pet_enabled: bool,
+    pet_synced: bool,
+    pet_user_override: Option<bool>,
     show_advanced_settings: bool,
     show_all_tools: bool,
     show_category_permissions: bool,
@@ -322,7 +326,8 @@ fn run_example(initial: LaunchOptions, control_listener: ipc::ControlListener) {
     let resident = initial.resident;
     pet::prepare_xfce_desktop();
     let (event_tx, event_rx) = mpsc::channel();
-    let pet_control_tx = event_tx.clone();
+    let pet_event_tx = event_tx.clone();
+    let (pet_control_tx, pet_control_rx) = mpsc::channel();
     application().run(move |cx: &mut gpui::App| {
         cx.bind_keys(input::bind_input_keys());
         cx.bind_keys([
@@ -355,6 +360,7 @@ fn run_example(initial: LaunchOptions, control_listener: ipc::ControlListener) {
                         control_listener,
                         event_tx,
                         event_rx,
+                        pet_control_tx.clone(),
                         cx,
                     )
                 });
@@ -366,7 +372,7 @@ fn run_example(initial: LaunchOptions, control_listener: ipc::ControlListener) {
             },
         )
         .detach_and_log_err(cx);
-        pet::spawn_in_app(cx, pet_control_tx);
+        pet::spawn_in_app(cx, pet_event_tx, pet_control_rx);
         if !resident {
             ipc::ensure_launcher_visible_on_start();
             cx.activate(true);
@@ -383,7 +389,8 @@ fn launch_args_for_control(
         ControlAction::NewQuick => vec!["--quick".to_string(), "--new-session".to_string()],
         ControlAction::ShowFull => vec!["--full".to_string()],
         ControlAction::ShowSettings => vec!["--settings".to_string()],
-        ControlAction::Hide | ControlAction::Quit => return None,
+        ControlAction::ShowPet | ControlAction::TogglePet => vec!["--full".to_string()],
+        ControlAction::HidePet | ControlAction::Hide | ControlAction::Quit => return None,
     };
     if action != ControlAction::NewQuick {
         if let Some(session) = session_id.filter(|value| !value.trim().is_empty()) {
@@ -598,6 +605,14 @@ mod tests {
                 "--session".to_string(),
                 "s1".to_string()
             ])
+        );
+        assert_eq!(
+            launch_args_for_control(ControlAction::ShowPet, None),
+            Some(vec!["--full".to_string()])
+        );
+        assert_eq!(
+            launch_args_for_control(ControlAction::HidePet, None),
+            None
         );
         assert_eq!(launch_args_for_control(ControlAction::Hide, None), None);
         assert_eq!(launch_args_for_control(ControlAction::Quit, None), None);
@@ -1215,6 +1230,15 @@ mod tests {
             compact_tool_detail(&completed),
             ("12:30".to_string(), false)
         );
+    }
+
+    #[test]
+    fn pet_setting_defaults_enabled_and_parses_disabled() {
+        let defaults = model::parse_settings(&json!({})).expect("default settings");
+        assert!(defaults.ui.pet_enabled);
+        let disabled = model::parse_settings(&json!({"ui": {"petEnabled": false}}))
+            .expect("disabled pet settings");
+        assert!(!disabled.ui.pet_enabled);
     }
 
     #[test]

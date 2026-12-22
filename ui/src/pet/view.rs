@@ -250,11 +250,11 @@ impl PetView {
             ))
             .child(Self::pet_menu_item(
                 "pet-menu-hide",
-                "隐藏",
+                "关闭桌宠",
                 cx,
                 |this, _, _, cx| {
                     this.menu_open = false;
-                    this.send_control(ControlAction::Hide, None);
+                    this.send_control(ControlAction::HidePet, None);
                     cx.notify();
                 },
             ));

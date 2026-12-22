@@ -49,7 +49,8 @@
       "hotkey": "$mod+Shift+p",
       "width": 680,
       "height": 460,
-      "scale": 1.0
+      "scale": 1.0,
+      "petEnabled": true
     },
     "sandbox": {
       "mode": "auto",

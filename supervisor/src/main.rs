@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::process::Child;
 use std::time::{Duration, Instant};
 
-const HELP: &str = "PiBot Launcher supervisor\n\nUsage:\n  pibot [start] [--config PATH]     start resident supervisor, platformd and integrated UI/pet\n  pibot doctor [--json]             diagnose installation, services, logs and config\n  pibot toggle-quick [--session ID] toggle quick chat bubble\n  pibot show-quick | show-full | new-quick | show-settings | hide\n  pibot quit                        ask launcher process to exit\n  pibot stop                        stop supervisor, platformd and integrated UI/pet\n  pibot status                      show service status\n  pibot install | uninstall         enable or disable login autostart\n  pibot --version";
+const HELP: &str = "PiBot Launcher supervisor\n\nUsage:\n  pibot [start] [--config PATH]     start resident supervisor, platformd and integrated UI/pet\n  pibot doctor [--json]             diagnose installation, services, logs and config\n  pibot toggle-quick [--session ID] toggle quick chat bubble\n  pibot show-quick | show-full | new-quick | show-settings | hide\n  pibot show-pet | hide-pet | toggle-pet\n  pibot quit                        ask launcher process to exit\n  pibot stop                        stop supervisor, platformd and integrated UI/pet\n  pibot status                      show service status\n  pibot install | uninstall         enable or disable login autostart\n  pibot --version";
 
 fn run_supervisor(layout: &Layout) -> Result<(), String> {
     platform::reset_stop_flag();
@@ -195,7 +195,7 @@ fn main() {
             std::process::exit(code);
         }
         "toggle-quick" | "toggle" | "show-quick" | "show-full" | "new-quick"
-        | "show-settings" | "hide" | "quit" | "exit" => {
+        | "show-settings" | "show-pet" | "hide-pet" | "toggle-pet" | "hide" | "quit" | "exit" => {
             let action = match command {
                 "toggle" => "toggle-quick",
                 "exit" => "quit",

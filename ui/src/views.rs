@@ -62,6 +62,19 @@ impl Launcher {
                 cx.listener(Self::on_toggle_hub),
             ))
             .child(action_button(
+                "title-pet",
+                if self.pet_enabled {
+                    "关闭桌宠"
+                } else {
+                    "显示桌宠"
+                },
+                ButtonKind::Ghost,
+                cx.listener(|this, _, _, cx| {
+                    let enabled = !this.pet_enabled;
+                    this.set_pet_enabled(enabled, cx);
+                }),
+            ))
+            .child(action_button(
                 "title-hide",
                 "隐藏",
                 ButtonKind::Ghost,

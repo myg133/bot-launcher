@@ -3,6 +3,7 @@ use gpui::{
     WindowDecorations, WindowHandle, WindowOptions,
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
+#[cfg(target_os = "linux")]
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -14,6 +15,11 @@ use super::state::{
 };
 use super::view::PetView;
 use crate::worker::Event as LauncherEvent;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PetControl {
+    SetEnabled(bool),
+}
 
 #[cfg(target_os = "linux")]
 fn xfce_desktop() -> bool {
@@ -231,37 +237,21 @@ fn close_pet_window(handle: Option<WindowHandle<PetView>>, cx: &mut AsyncApp) {
     }
 }
 
-pub(crate) fn spawn_in_app(cx: &mut App, control_tx: mpsc::Sender<LauncherEvent>) {
+pub(crate) fn spawn_in_app(
+    cx: &mut App,
+    control_tx: mpsc::Sender<LauncherEvent>,
+    control_rx: mpsc::Receiver<PetControl>,
+) {
         let (events_tx, events_rx) = mpsc::channel();
         spawn_poller(events_tx.clone());
         let screen = primary_screen_bounds(cx);
         let default_position = default_pet_position(screen);
-        let default_events = events_tx.clone();
-        let default_control = control_tx.clone();
-        let default_opening = cx.open_window(
-            pet_window_options(default_position.0, default_position.1),
-            move |_, cx| {
-                cx.new(|cx| {
-                    PetView::new(
-                        PetInfo::default_bot(),
-                        true,
-                        default_events.clone(),
-                        default_control.clone(),
-                        cx,
-                    )
-                })
-            },
-        );
 
         cx.spawn(async move |cx| {
-            let default_handle = match default_opening.await {
-                Ok(handle) => Some(handle),
-                Err(error) => {
-                    eprintln!("pibot-pet: 无法创建默认桌宠窗口: {error:#}");
-                    None
-                }
-            };
-            register_xfce_pet_window(default_position, screen);
+            let mut enabled = false;
+            let mut default_open_pending = false;
+            let mut default_handle: Option<WindowHandle<PetView>> = None;
+            let mut default_info = PetInfo::default_bot();
             let mut tracked: BTreeMap<String, TrackedPet> = BTreeMap::new();
             let mut dismissed_signatures: HashMap<String, String> = HashMap::new();
             let mut dirty = true;
@@ -272,11 +262,41 @@ pub(crate) fn spawn_in_app(cx: &mut App, control_tx: mpsc::Sender<LauncherEvent>
                     .await;
                 let now = Instant::now();
                 let mut processed_event = false;
+                while let Ok(control) = control_rx.try_recv() {
+                    match control {
+                        PetControl::SetEnabled(next) => {
+                            if enabled == next {
+                                if next && default_handle.is_none() && !default_open_pending {
+                                    default_open_pending = true;
+                                }
+                                continue;
+                            }
+                            enabled = next;
+                            if enabled {
+                                default_open_pending = true;
+                                dirty = true;
+                            } else {
+                                default_open_pending = false;
+                                if let Some(handle) = default_handle.take() {
+                                    close_pet_window(Some(handle), cx);
+                                }
+                                for entry in tracked.values_mut() {
+                                    if let Some(handle) = entry.window.take() {
+                                        close_pet_window(Some(handle), cx);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 while let Ok(event) = events_rx.try_recv() {
                     processed_event = true;
                     match event {
                         PetEvent::Snapshot(snapshot) => {
                             if !snapshot.online {
+                                if default_info.state != "offline" {
+                                    default_info.state = "offline".into();
+                                }
                                 if let Some(handle) = default_handle {
                                     let _ = handle.update(cx, |view, _, cx| {
                                         if view.info.state != "offline" {
@@ -288,11 +308,14 @@ pub(crate) fn spawn_in_app(cx: &mut App, control_tx: mpsc::Sender<LauncherEvent>
                                 }
                                 continue;
                             }
-                            let default_info = snapshot
+                            let next_default = snapshot
                                 .default_bot
                                 .unwrap_or_else(PetInfo::default_bot);
-                            if let Some(handle) = default_handle {
-                                apply_view_info(handle, default_info, cx);
+                            if default_info != next_default {
+                                default_info = next_default;
+                                if let Some(handle) = default_handle {
+                                    apply_view_info(handle, default_info.clone(), cx);
+                                }
                             }
 
                             let incoming = snapshot.custom_bots;
@@ -440,6 +463,30 @@ pub(crate) fn spawn_in_app(cx: &mut App, control_tx: mpsc::Sender<LauncherEvent>
                     dirty = false;
                 }
 
+                if enabled && default_open_pending && default_handle.is_none() {
+                    default_open_pending = false;
+                    let events = events_tx.clone();
+                    let control = control_tx.clone();
+                    let info = default_info.clone();
+                    let opening = cx.open_window(
+                        pet_window_options(default_position.0, default_position.1),
+                        move |_, cx| {
+                            cx.new(|cx| {
+                                PetView::new(info.clone(), true, events.clone(), control.clone(), cx)
+                            })
+                        },
+                    );
+                    match opening.await {
+                        Ok(handle) => {
+                            default_handle = Some(handle);
+                            apply_view_info(handle, default_info.clone(), cx);
+                            register_xfce_pet_window(default_position, screen);
+                        }
+                        Err(error) => {
+                            eprintln!("pibot-pet: 无法创建默认桌宠窗口: {error:#}");
+                        }
+                    }
+                }
                 let mut anchor = default_position;
                 if let Some(handle) = default_handle {
                     if let Ok(origin) = handle.update(cx, |_, window, _| {
@@ -449,14 +496,18 @@ pub(crate) fn spawn_in_app(cx: &mut App, control_tx: mpsc::Sender<LauncherEvent>
                         anchor = origin;
                     }
                 }
-                let pending_open: Vec<(String, PetInfo, usize)> = tracked
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, (_, entry))| entry.window.is_none())
-                    .map(|(slot, (bot_id, entry))| {
-                        (bot_id.clone(), entry.info.clone(), slot)
-                    })
-                    .collect();
+                let pending_open: Vec<(String, PetInfo, usize)> = if enabled {
+                    tracked
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, (_, entry))| entry.window.is_none())
+                        .map(|(slot, (bot_id, entry))| {
+                            (bot_id.clone(), entry.info.clone(), slot)
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                };
                 for (bot_id, info, slot) in pending_open {
                     let (x, y) = custom_pet_position(screen, anchor, slot);
                     let target = (x, y);

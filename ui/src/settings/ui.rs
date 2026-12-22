@@ -16,6 +16,48 @@ impl Launcher {
                             .w(dp(42.))
                             .text_xs()
                             .text_color(rgb(MUTED))
+                            .child("桌宠"),
+                    )
+                    .child(toggle_chip(
+                        "ui-pet-enabled",
+                        "显示桌宠",
+                        self.pet_enabled,
+                        cx.listener(|this, _, _, cx| {
+                            this.pet_enabled = true;
+                            this.settings_notice = None;
+                            cx.notify();
+                        }),
+                    ))
+                    .child(toggle_chip(
+                        "ui-pet-disabled",
+                        "关闭桌宠",
+                        !self.pet_enabled,
+                        cx.listener(|this, _, _, cx| {
+                            this.pet_enabled = false;
+                            this.settings_notice = None;
+                            cx.notify();
+                        }),
+                    ))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(MUTED))
+                            .child("保存后生效；也可在完整窗口顶栏直接切换"),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .w_full()
+                    .child(
+                        div()
+                            .w(dp(42.))
+                            .text_xs()
+                            .text_color(rgb(MUTED))
                             .child("缩放"),
                     )
                     .child(toggle_chip(

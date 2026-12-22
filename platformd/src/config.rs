@@ -226,6 +226,8 @@ pub struct UiSettings {
     /// Content scale for the GPUI launcher (0.75–1.5, 1.0 = default).
     #[serde(default = "default_ui_scale")]
     pub scale: f32,
+    #[serde(default = "default_pet_enabled")]
+    pub pet_enabled: bool,
 }
 
 impl Default for UiSettings {
@@ -235,8 +237,13 @@ impl Default for UiSettings {
             width: default_width(),
             height: default_height(),
             scale: default_ui_scale(),
+            pet_enabled: default_pet_enabled(),
         }
     }
+}
+
+fn default_pet_enabled() -> bool {
+    true
 }
 
 fn default_true() -> bool {
@@ -470,6 +477,7 @@ pub(crate) struct UiSettingsPatch {
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub scale: Option<f32>,
+    pub pet_enabled: Option<bool>,
 }
 
 impl UiSettingsPatch {
@@ -478,6 +486,7 @@ impl UiSettingsPatch {
             && self.width.is_none()
             && self.height.is_none()
             && self.scale.is_none()
+            && self.pet_enabled.is_none()
     }
 }
 
@@ -636,6 +645,9 @@ impl SettingsPatch {
             }
             if let Some(value) = patch.scale {
                 current.ui.scale = value;
+            }
+            if let Some(value) = patch.pet_enabled {
+                current.ui.pet_enabled = value;
             }
         }
         if let Some(patch) = &self.sandbox {

@@ -8,6 +8,12 @@
 
 ### 1. 构建与验证结果
 
+- 本轮桌宠改为可选持久化开关：
+  - 平台配置 `UiSettings.pet_enabled`（JSON `ui.petEnabled`，默认 `true`）加入 `platformd/src/config.rs` 的 serde/校验/SettingsPatch 与 agent settings 路径，`config.example.json` 和便携包模板同步；UI `UiSettings` 解析、`build_settings` 保存和 worker 新命令 `SetPetEnabled`（GET/PUT `/api/settings` 仅切换该字段，`Event::PetSaved` 处理成功/失败，不清空设置页未保存内容）；`pet_user_override` 防止保存完成前的旧快照回滚刚切换的开关。
+  - `pibot-launcher` 内置桌宠管理器新增 `PetControl::SetEnabled(bool)`：启动先用设置同步决定是否创建窗口；关闭时移除默认和全部自定义 `pibot-pet` 窗口但保留 UI 进程、快照轮询与快捷/完整窗能力，重新开启后重建默认桌宠和当前活动自定义 Bot 桌宠；无桌宠时快捷气泡锚定右下角默认桌宠位置（420×340 在 1280×800 下实测 `X=852 Y=318`）。
+  - 手动入口：桌宠右键菜单 `关闭桌宠`；完整窗口顶栏 `关闭桌宠` / `显示桌宠` 即时切换并持久化；设置页「界面」新增 `显示桌宠 / 关闭桌宠`（保存时生效）；控制协议新增 `show-pet|hide-pet|toggle-pet`，supervisor CLI 提供 `pibot show-pet|hide-pet|toggle-pet`，Windows 托盘新增 `切换桌宠`；保留 `ui.petEnabled=true` 默认体验。
+  - 验证：`cargo check --offline --workspace`、UI check、Windows target `cargo check -p pibot` 与 UI Windows target check 均无警告；`cargo test --offline --workspace` **22 项通过**（contracts 2 + supervisor 3 + platformd 17）；UI `cargo test --offline --manifest-path ui/Cargo.toml` **31 项通过**（新增默认/关闭解析和右下角回退锚点测试）；release 双端重建；Linux 便携包 `dist/PiBot-0.1.0-linux-x64.zip` **15,214,789 bytes**（SHA-256 `c0af905c...71cd2`），`verify-package.sh`、`unzip -t` 通过；隔离 Xvfb+XFWM 实测：默认显示桌宠、`hide-pet` 关闭并持久化 `false`、重启 launcher 后仍不显示桌宠、`show-pet`/`toggle-pet` 往返、关闭状态下快捷窗位于右下角、完整窗口顶栏点击切换、设置页切换并保存、桌宠右键菜单关闭；live XFCE 已通过 `o2ctl services restart pibot-supervisor` 切换到最终 release（supervisor `504242`、platformd `504254`、sidecar `504267`、`pibot-launcher --resident` `504316`），实测 live `hide-pet`/`show-pet` 持久化与窗口重建正常，最终保持 `ui.petEnabled=true`。
+
 - 本轮桌宠并入单 UI 进程：
   - `ui/src/bin/pibot-pet.rs` 独立二进制与 `scripts/pibot-pet.sh` 已移除；`ui/src/bin/pet/*` 迁入 `ui/src/pet/`，桌宠测试并入唯一 `pibot-launcher` 测试目标（launcher + 内置 pet 共 29 项）。
   - `pibot-launcher` 新增 `--resident` 模式：单个 GPUI 应用同时创建隐藏主窗（`focus=false`、最小化/Iconic）与默认/自定义桌宠窗口（`WM_CLASS=pibot-pet`，140×112 透明窗）；桌宠点击、双击与右键菜单通过共享事件通道直接发送 `ControlAction`，不再 spawn launcher/控制进程；`--quick`/`--full` 等普通启动也内置桌宠窗口；重复 `--resident` 启动直接退出，避免弹出完整窗。

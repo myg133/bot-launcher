@@ -49,6 +49,7 @@ pub enum Command {
     Send(String),
     Cancel,
     SaveSettings(Value),
+    SetPetEnabled(bool),
     CreateProvider {
         body: Value,
         secret_name: Option<String>,
@@ -75,6 +76,7 @@ pub enum Event {
     RenameDone(Result<(), String>),
     SessionDeleted(Result<String, String>),
     Saved(Result<SettingsPayload, String>),
+    PetSaved(Result<(), String>),
     ActionError(String),
     Control(ControlRequest),
     ApiResult {
@@ -501,6 +503,38 @@ impl Worker {
                     },
                     Err(err) => {
                         let _ = events.send(Event::Saved(Err(err.display())));
+                    }
+                }
+                self.refresh(false);
+            }
+            Command::SetPetEnabled(enabled) => {
+                let result = (|| -> Result<SettingsPayload, String> {
+                    let full = http::request(&self.base, "GET", "/api/settings", None)
+                        .map_err(|err| err.display())?;
+                    let mut settings = full
+                        .get("settings")
+                        .cloned()
+                        .ok_or_else(|| "守护进程未返回设置".to_string())?;
+                    let ui = settings
+                        .get_mut("ui")
+                        .and_then(Value::as_object_mut)
+                        .ok_or_else(|| "设置缺少 ui 配置段".to_string())?;
+                    ui.insert("petEnabled".into(), json!(enabled));
+                    http::request(&self.base, "PUT", "/api/settings", Some(&settings))
+                        .map_err(|err| err.display())?;
+                    let updated = http::request(&self.base, "GET", "/api/settings", None)
+                        .map_err(|err| err.display())?;
+                    Ok(parse_settings_payload(&updated))
+                })();
+                match result {
+                    Ok(payload) => {
+                        self.settings = Some(payload);
+                        self.online = true;
+                        self.offline_reason = None;
+                        let _ = events.send(Event::PetSaved(Ok(())));
+                    }
+                    Err(error) => {
+                        let _ = events.send(Event::PetSaved(Err(error)));
                     }
                 }
                 self.refresh(false);
