@@ -2490,85 +2490,70 @@ class PlatformdCase(unittest.TestCase):
         run = self.create_run(session["id"], "无障碍元素树与前台控制")
         run_id = run["run_id"]
 
-        # ── 前台确认：allow once ──
+        # ── 前台操作审批：允许一次 ──
         def call_async(holder: dict, name: str, args: dict, callback_id: str) -> None:
             try:
                 holder["payload"] = self.tool_call(run, name, args, callback_id)
             except Exception as exc:  # pragma: no cover - surfaced by assertion
                 holder["error"] = exc
 
-        def wait_pending_confirmation() -> dict:
-            deadline = time.monotonic() + 6
-            last = {}
-            while time.monotonic() < deadline:
-                status, payload = self.api("GET", f"/api/runs/{run_id}/computer/control")
-                self.assertEqual(status, 200, payload)
-                last = payload
-                pending = payload["control"].get("pendingConfirmation")
-                if pending:
-                    return pending
-                time.sleep(0.05)
-            self.fail(f"未等到前台确认: {json.dumps(last, ensure_ascii=False)}")
-
-        holder: dict = {}
-        thread = threading.Thread(
-            target=call_async,
-            args=(holder, "pointer", {"action": "click", "x": 12, "y": 14}, "cb-fg-allow"),
+        pointer_args = {"action": "click", "x": 12, "y": 14}
+        payload = self.tool_call(run, "pointer", pointer_args, "cb-fg-allow")
+        self.assertEqual(payload["error"]["code"], "APPROVAL_REQUIRED", payload)
+        details = payload["error"]["details"]
+        self.assertEqual(details["toolName"], "foreground:pointer")
+        self.assertEqual(details["originalTool"], "pointer")
+        self.assertTrue(details.get("foreground"))
+        approval_id = details["approvalId"]
+        status, pending = self.api(
+            "GET", f"/api/approvals?status=pending&sessionId={session['id']}"
         )
-        thread.start()
-        pending = wait_pending_confirmation()
-        self.assertEqual(pending["tool"], "pointer")
-        self.assertEqual(pending["action"], "click")
-        detail = self.session_view(session["id"])
-        self.assertIsNotNone(detail["latestRun"]["computerConfirmation"])
-        status, resolved = self.api(
+        self.assertEqual(status, 200, pending)
+        approval = next(item for item in pending["approvals"] if item["id"] == approval_id)
+        self.assertEqual(approval["toolName"], "foreground:pointer")
+        status, decided = self.api(
             "POST",
-            f"/api/computer/confirmations/{pending['id']}/resolve",
-            {"decision": "allow"},
+            f"/api/approvals/{approval_id}/decide",
+            {"decision": "approve", "scope": "once"},
         )
-        self.assertEqual(status, 200, resolved)
-        thread.join(6)
-        self.assertFalse(thread.is_alive(), "前台确认允许后工具调用未返回")
-        self.assertNotIn("error", holder)
-        self.assertTrue(holder["payload"]["result"]["ok"], holder)
+        self.assertEqual(status, 200, decided)
+        payload = self.tool_call(run, "pointer", pointer_args, "cb-fg-allow-retry")
+        self.assertTrue(payload["result"]["ok"], payload)
 
-        # ── 前台确认：skip ──
-        holder = {}
-        thread = threading.Thread(
-            target=call_async,
-            args=(holder, "pointer", {"action": "click", "x": 20, "y": 24}, "cb-fg-skip"),
-        )
-        thread.start()
-        pending = wait_pending_confirmation()
-        status, resolved = self.api(
+        # ── 前台操作审批：只允许 once/session，拒绝后不再重试 ──
+        reject_args = {"action": "click", "x": 20, "y": 24}
+        payload = self.tool_call(run, "pointer", reject_args, "cb-fg-deny-req")
+        self.assertEqual(payload["error"]["code"], "APPROVAL_REQUIRED", payload)
+        deny_id = payload["error"]["details"]["approvalId"]
+        status, bad = self.api(
             "POST",
-            f"/api/computer/confirmations/{pending['id']}/resolve",
-            {"decision": "skip"},
+            f"/api/approvals/{deny_id}/decide",
+            {"decision": "approve", "scope": "global"},
         )
-        self.assertEqual(status, 200, resolved)
-        thread.join(6)
-        self.assertFalse(thread.is_alive())
-        self.assertEqual(holder["payload"]["error"]["code"], "FOREGROUND_SKIPPED")
+        self.assertEqual(status, 400, bad)
+        self.assertEqual(bad["error"]["code"], "INVALID_APPROVAL_SCOPE")
+        status, denied = self.api(
+            "POST",
+            f"/api/approvals/{deny_id}/decide",
+            {"decision": "deny"},
+        )
+        self.assertEqual(status, 200, denied)
+        payload = self.tool_call(run, "pointer", reject_args, "cb-fg-deny-retry")
+        self.assertEqual(payload["error"]["code"], "TOOL_DENIED", payload)
 
-        # ── 前台确认：本次运行允许，后续不再询问 ──
-        holder = {}
-        thread = threading.Thread(
-            target=call_async,
-            args=(holder, "pointer", {"action": "click", "x": 30, "y": 34}, "cb-fg-allow-run"),
-        )
-        thread.start()
-        pending = wait_pending_confirmation()
-        status, resolved = self.api(
+        # ── 本次运行允许，后续不再询问 ──
+        status, allow_run = self.api(
             "POST",
-            f"/api/computer/confirmations/{pending['id']}/resolve",
+            f"/api/runs/{run_id}/computer/foreground",
             {"decision": "allow_run"},
         )
-        self.assertEqual(status, 200, resolved)
-        thread.join(6)
-        self.assertFalse(thread.is_alive())
-        self.assertTrue(holder["payload"]["result"]["ok"], holder)
+        self.assertEqual(status, 200, allow_run)
         status, control = self.api("GET", f"/api/runs/{run_id}/computer/control")
         self.assertEqual(control["control"]["foregroundMode"], "allow_run")
+        payload = self.tool_call(
+            run, "pointer", {"action": "click", "x": 30, "y": 34}, "cb-fg-allow-run"
+        )
+        self.assertTrue(payload["result"]["ok"], payload)
         payload = self.tool_call(
             run, "pointer", {"action": "click", "x": 40, "y": 44}, "cb-fg-preauth"
         )
@@ -3097,43 +3082,19 @@ class PlatformdCase(unittest.TestCase):
             except Exception as exc:  # pragma: no cover
                 holder["error"] = exc
 
-        def wait_pending_confirmation() -> dict:
-            deadline = time.monotonic() + 5
-            last = {}
-            while time.monotonic() < deadline:
-                status, payload = self.api("GET", f"/api/runs/{run_id}/computer/control")
-                self.assertEqual(status, 200, payload)
-                last = payload
-                pending = payload["control"].get("pendingConfirmation")
-                if pending:
-                    return pending
-                time.sleep(0.05)
-            self.fail(f"未等到前台确认: {last}")
-
-        # 无 app 的确认不允许 allow_app。
-        holder = {}
-        thread = threading.Thread(
-            target=call_async,
-            args=(holder, "pointer", {"action": "click", "x": 30, "y": 40}, "cb-fg-plain-ask"),
-        )
-        thread.start()
-        pending_plain = wait_pending_confirmation()
-        status, bad = self.api(
+        # 无目标的前台操作也需要审批。
+        plain_args = {"action": "click", "x": 30, "y": 40}
+        payload = self.tool_call(run, "pointer", plain_args, "cb-fg-plain-ask")
+        self.assertEqual(payload["error"]["code"], "APPROVAL_REQUIRED", payload)
+        plain_approval = payload["error"]["details"]["approvalId"]
+        status, denied = self.api(
             "POST",
-            f"/api/computer/confirmations/{pending_plain['id']}/resolve",
-            {"decision": "allow_app"},
+            f"/api/approvals/{plain_approval}/decide",
+            {"decision": "deny"},
         )
-        self.assertEqual(status, 400, bad)
-        self.assertEqual(bad["error"]["code"], "FOREGROUND_APP_REQUIRED")
-        status, skipped = self.api(
-            "POST",
-            f"/api/computer/confirmations/{pending_plain['id']}/resolve",
-            {"decision": "skip"},
-        )
-        self.assertEqual(status, 200, skipped)
-        thread.join(6)
-        self.assertFalse(thread.is_alive())
-        self.assertEqual(holder["payload"]["error"]["code"], "FOREGROUND_SKIPPED")
+        self.assertEqual(status, 200, denied)
+        payload = self.tool_call(run, "pointer", plain_args, "cb-fg-plain-retry")
+        self.assertEqual(payload["error"]["code"], "TOOL_DENIED", payload)
 
         payload = self.tool_call(
             run,
@@ -3169,8 +3130,7 @@ class PlatformdCase(unittest.TestCase):
                 time.sleep(0.05)
             self.fail(f"未等到人工接管问题: {last}")
 
-        # ── 按应用免确认（allow_app） ──
-        holder: dict = {}
+        # ── 前台操作审批：本会话按工具免确认 ──
         pointer_args = {
             "action": "click",
             "x": 20,
@@ -3178,31 +3138,35 @@ class PlatformdCase(unittest.TestCase):
             "window_id": window_id,
             "app": app_id,
         }
-        thread = threading.Thread(
-            target=call_async,
-            args=(holder, "pointer", pointer_args, "cb-fg-app-first"),
-        )
-        thread.start()
-        pending = wait_pending_confirmation()
-        self.assertEqual((pending.get("app") or "").lower(), app_id)
-        status, resolved = self.api(
+        payload = self.tool_call(run, "pointer", pointer_args, "cb-fg-app-first")
+        self.assertEqual(payload["error"]["code"], "APPROVAL_REQUIRED", payload)
+        details = payload["error"]["details"]
+        self.assertEqual(details["toolName"], "foreground:pointer")
+        self.assertEqual(details["originalTool"], "pointer")
+        self.assertEqual((details.get("app") or "").lower(), app_id)
+        approval_id = details["approvalId"]
+        status, decided = self.api(
             "POST",
-            f"/api/computer/confirmations/{pending['id']}/resolve",
-            {"decision": "allow_app"},
+            f"/api/approvals/{approval_id}/decide",
+            {"decision": "approve", "scope": "session"},
         )
-        self.assertEqual(status, 200, resolved)
-        thread.join(6)
-        self.assertFalse(thread.is_alive())
-        self.assertNotIn("error", holder)
-        self.assertTrue(holder["payload"]["result"]["ok"], holder)
-        status, control = self.api("GET", f"/api/runs/{run_id}/computer/control")
-        self.assertIn(app_id, [item.lower() for item in control["control"]["foregroundApps"]])
-        payload = self.tool_call(
-            run, "pointer", pointer_args, "cb-fg-app-second-no-ask"
-        )
+        self.assertEqual(status, 200, decided)
+        payload = self.tool_call(run, "pointer", pointer_args, "cb-fg-app-second")
         self.assertTrue(payload["result"]["ok"], payload)
-        status, control = self.api("GET", f"/api/runs/{run_id}/computer/control")
-        self.assertIsNone(control["control"]["pendingConfirmation"])
+        second_args = {
+            "action": "click",
+            "x": 24,
+            "y": 34,
+            "window_id": window_id,
+            "app": app_id,
+        }
+        payload = self.tool_call(run, "pointer", second_args, "cb-fg-app-third")
+        self.assertTrue(payload["result"]["ok"], payload)
+        status, pending = self.api(
+            "GET", f"/api/approvals?status=pending&sessionId={session['id']}"
+        )
+        self.assertEqual(status, 200, pending)
+        self.assertEqual(pending["approvals"], [])
 
         # ── 窗口隐藏时自动 handoff，用户恢复窗口并 continue 后自动重试 ──
         env = {**os.environ, "DISPLAY": self.xvfb_display}
@@ -4185,6 +4149,64 @@ class PlatformdCase(unittest.TestCase):
         step.update({"status": "submitted", "output": {"text": "完成"}})
         self.callback(step)
         settled = self.base_event(run2, "settled", "cb-inline-settle")
+        settled["runtimeStatus"] = "completed"
+        self.callback(settled)
+
+    def test_foreground_approval_auto_followup(self) -> None:
+        if not self.xvfb_display or not shutil.which("xdotool"):
+            self.skipTest("缺少 Xvfb/xdotool，跳过前台审批续跑测试")
+        self.set_policy(ALL_CAPABILITY_TOOLS, ["pointer"])
+        workdir = str(Path(self.tmp.name) / "foreground-followup-ws")
+        session = self.create_session({"title": "前台审批自动续跑", "workdir": workdir})
+        run = self.create_run(session["id"], "执行需要前台确认的操作")
+        args = {"action": "click", "x": 12, "y": 14}
+        payload = self.tool_call(run, "pointer", args, "cb-fg-follow-req")
+        self.assertEqual(payload["error"]["code"], "APPROVAL_REQUIRED", payload)
+        details = payload["error"]["details"]
+        self.assertEqual(details["toolName"], "foreground:pointer")
+        self.assertEqual(details["originalTool"], "pointer")
+        self.assertTrue(details["foreground"])
+        approval_id = details["approvalId"]
+        self.complete_run(run, "需要确认前台操作")
+
+        status, decided = self.api(
+            "POST",
+            f"/api/approvals/{approval_id}/decide",
+            {"decision": "approve", "scope": "once"},
+        )
+        self.assertEqual(status, 200, decided)
+        deadline = time.monotonic() + 6
+        followup_id = None
+        while time.monotonic() < deadline:
+            status, got = self.api("GET", f"/api/approvals/{approval_id}")
+            self.assertEqual(status, 200, got)
+            followup_id = got["approval"].get("followupRunId")
+            if followup_id:
+                break
+            time.sleep(0.05)
+        self.assertIsNotNone(followup_id, "前台审批通过后未创建续跑 run")
+        dispatch = self.stub.wait_dispatch(followup_id)
+        instruction = dispatch["body"]["step"]["instruction"]
+        self.assertIn("用户已在审批卡确认前台操作", instruction, instruction)
+        self.assertIn("重试工具 pointer", instruction, instruction)
+        followup = {
+            "session_id": session["id"],
+            "run_id": followup_id,
+            "attempt_id": dispatch["body"]["attemptId"],
+            "step_run_id": dispatch["body"]["step"]["stepRunId"],
+        }
+        payload = self.tool_call(followup, "pointer", args, "cb-fg-follow-exec")
+        self.assertTrue(payload["result"]["ok"], payload)
+        status, consumed = self.api("GET", f"/api/approvals/{approval_id}")
+        self.assertEqual(status, 200, consumed)
+        self.assertIsNotNone(consumed["approval"]["consumedAt"])
+        payload = self.tool_call(followup, "pointer", args, "cb-fg-follow-again")
+        self.assertEqual(payload["error"]["code"], "APPROVAL_REQUIRED", payload)
+
+        step = self.base_event(followup, "step_completed", "cb-fg-follow-step")
+        step.update({"status": "submitted", "output": {"text": "已完成"}})
+        self.callback(step)
+        settled = self.base_event(followup, "settled", "cb-fg-follow-settle")
         settled["runtimeStatus"] = "completed"
         self.callback(settled)
 

@@ -381,6 +381,9 @@ pub async fn execute_tool(
             Err(error) => result = Err(error),
         }
     }
+    if matches!(&result, Err(error) if error.code == "APPROVAL_REQUIRED") {
+        return result;
+    }
     crate::cua::record_step(ctx, &def.name, args, &result, started).await;
     result
 }

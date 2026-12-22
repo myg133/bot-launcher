@@ -1,6 +1,6 @@
+use crate::approvals::{self, GateOutcome};
 use crate::cua::rules::check_app_rules;
 use crate::tools::{tool_error, ToolContext};
-use crate::new_id;
 use agent_sidecar_contracts::Error;
 use serde_json::{json, Value};
 use sqlx::sqlite::SqlitePool;
@@ -616,7 +616,13 @@ async fn confirm_foreground(ctx: &ToolContext, tool: &str, args: &Value) -> Resu
     }
     let state = control_state(&ctx.pool, &ctx.run_id)
         .await
-        .map_err(|error| tool_error("COMPUTER_CONTROL_UNAVAILABLE", format!("读取电脑操作状态失败: {error}"), true))?;
+        .map_err(|error| {
+            tool_error(
+                "COMPUTER_CONTROL_UNAVAILABLE",
+                format!("读取电脑操作状态失败: {error}"),
+                true,
+            )
+        })?;
     if state.stopped {
         return Err(tool_error(
             "COMPUTER_STOPPED",
@@ -627,6 +633,146 @@ async fn confirm_foreground(ctx: &ToolContext, tool: &str, args: &Value) -> Resu
     if state.foreground_mode.as_deref() == Some("allow_run") {
         return Ok(());
     }
+    let (app, window_title) = foreground_target(args).await;
+    if let Some(app) = app.as_deref() {
+        let app_key = app.trim().to_ascii_lowercase();
+        if !app_key.is_empty() {
+            let granted: Option<i64> = sqlx::query_scalar(
+                "SELECT 1 FROM computer_foreground_grants WHERE run_id = ? AND app_id = ?",
+            )
+            .bind(&ctx.run_id)
+            .bind(&app_key)
+            .fetch_optional(&ctx.pool)
+            .await
+            .map_err(|error| {
+                tool_error(
+                    "COMPUTER_CONTROL_UNAVAILABLE",
+                    format!("读取前台应用授权失败: {error}"),
+                    true,
+                )
+            })?;
+            if granted.is_some() {
+                return Ok(());
+            }
+        }
+    }
+    let target = app.clone().or_else(|| window_title.clone());
+    let approval_args = json!({
+        "tool": tool,
+        "args": args,
+        "target": target,
+    });
+    let synthetic = format!("foreground:{tool}");
+    let bot_id = ctx.bot_id.as_deref().unwrap_or("pi");
+    let outcome = approvals::authorize(
+        &ctx.pool,
+        &ctx.run_id,
+        &ctx.session_id,
+        bot_id,
+        &synthetic,
+        &approval_args,
+        None,
+    )
+    .await
+    .map_err(|error| {
+        tool_error(
+            "APPROVAL_UNAVAILABLE",
+            format!("创建前台确认失败: {error}"),
+            true,
+        )
+    })?;
+    match outcome {
+        GateOutcome::Allowed { via, grant_id } => {
+            let _ = approvals::record_audit(
+                &ctx.pool,
+                "tool",
+                "auto_allowed",
+                "policy",
+                Some(&ctx.session_id),
+                Some(&ctx.run_id),
+                Some(&synthetic),
+                None,
+                json!({
+                    "via": via,
+                    "grantId": grant_id,
+                    "target": target,
+                    "foreground": true,
+                }),
+            )
+            .await;
+            Ok(())
+        }
+        GateOutcome::ApprovalRequired { approval, created } => {
+            if created {
+                let _ = approvals::record_audit(
+                    &ctx.pool,
+                    "approval",
+                    "requested",
+                    "platform",
+                    Some(&ctx.session_id),
+                    Some(&ctx.run_id),
+                    Some(&synthetic),
+                    Some(&approval.id),
+                    json!({
+                        "argsPreview": crate::run_events::preview_json(&approval_args),
+                        "botId": bot_id,
+                        "foreground": true,
+                    }),
+                )
+                .await;
+            }
+            let target_text = target
+                .clone()
+                .unwrap_or_else(|| "当前前台窗口".into());
+            Err(Error {
+                code: "APPROVAL_REQUIRED".into(),
+                message: format!(
+                    "前台操作 {tool} 需要用户确认（目标 {target_text}）；允许后请重试同一工具调用"
+                ),
+                details: Some(json!({
+                    "approvalId": approval.id,
+                    "toolName": synthetic,
+                    "originalTool": tool,
+                    "foreground": true,
+                    "app": app,
+                    "windowTitle": window_title,
+                    "target": target,
+                    "runId": ctx.run_id,
+                    "sessionId": ctx.session_id,
+                    "status": "pending",
+                    "argsPreview": crate::run_events::preview_json(args),
+                })),
+                retryable: Some(true),
+            })
+        }
+        GateOutcome::Denied { approval_id } => {
+            let _ = approvals::record_audit(
+                &ctx.pool,
+                "computer",
+                "foreground_denied",
+                "user",
+                Some(&ctx.session_id),
+                Some(&ctx.run_id),
+                Some(tool),
+                Some(&approval_id),
+                json!({"target": target}),
+            )
+            .await;
+            Err(Error {
+                code: "TOOL_DENIED".into(),
+                message: format!("用户已拒绝前台操作 {tool}"),
+                details: Some(json!({
+                    "approvalId": approval_id,
+                    "foreground": true,
+                    "tool": tool,
+                })),
+                retryable: Some(false),
+            })
+        }
+    }
+}
+
+async fn foreground_target(args: &Value) -> (Option<String>, Option<String>) {
     let obj = args.as_object();
     let explicit_app = obj
         .and_then(|map| map.get("app"))
@@ -665,160 +811,7 @@ async fn confirm_foreground(ctx: &ToolContext, tool: &str, args: &Value) -> Resu
     let window_title = explicit_title
         .or_else(|| target_window.as_ref().map(|window| window.name.clone()))
         .filter(|value| !value.trim().is_empty());
-    if let Some(app) = app.as_deref() {
-        let app_key = app.trim().to_ascii_lowercase();
-        if !app_key.is_empty() {
-            let granted: Option<i64> = sqlx::query_scalar(
-                "SELECT 1 FROM computer_foreground_grants WHERE run_id = ? AND app_id = ?",
-            )
-            .bind(&ctx.run_id)
-            .bind(&app_key)
-            .fetch_optional(&ctx.pool)
-            .await
-            .map_err(|error| {
-                tool_error(
-                    "COMPUTER_CONTROL_UNAVAILABLE",
-                    format!("读取前台应用授权失败: {error}"),
-                    true,
-                )
-            })?;
-            if granted.is_some() {
-                return Ok(());
-            }
-        }
-    }
-    let action = foreground_action_label(tool, args);
-    let confirmation_id = new_id("cconf");
-    let now = crate::iso_now();
-    let previous_now = now.clone();
-    sqlx::query(
-        "UPDATE computer_confirmations SET status='cancelled', resolved_at=? \
-         WHERE run_id=? AND status='pending'",
-    )
-    .bind(&previous_now)
-    .bind(&ctx.run_id)
-    .execute(&ctx.pool)
-    .await
-    .map_err(|error| tool_error("COMPUTER_CONTROL_UNAVAILABLE", format!("创建前台确认失败: {error}"), true))?;
-    sqlx::query(
-        "INSERT INTO computer_confirmations(id, run_id, session_id, tool, action, app, window_title, \
-         status, created_at) VALUES(?,?,?,?,?,?,?,'pending',?)",
-    )
-    .bind(&confirmation_id)
-    .bind(&ctx.run_id)
-    .bind(&ctx.session_id)
-    .bind(tool)
-    .bind(&action)
-    .bind(&app)
-    .bind(&window_title)
-    .bind(&now)
-    .execute(&ctx.pool)
-    .await
-    .map_err(|error| tool_error("COMPUTER_CONTROL_UNAVAILABLE", format!("创建前台确认失败: {error}"), true))?;
-    let timeout_secs = std::env::var("PIBOT_COMPUTER_CONFIRM_TIMEOUT_SECS")
-        .ok()
-        .and_then(|value| value.trim().parse::<u64>().ok())
-        .unwrap_or(120)
-        .clamp(1, 600);
-    let started = Instant::now();
-    loop {
-        let state = control_state(&ctx.pool, &ctx.run_id)
-            .await
-            .map_err(|error| tool_error("COMPUTER_CONTROL_UNAVAILABLE", format!("读取电脑操作状态失败: {error}"), true))?;
-        if state.stopped {
-            let resolved_at = crate::iso_now();
-            let _ = sqlx::query(
-                "UPDATE computer_confirmations SET status='cancelled', resolved_at=? WHERE id=? AND status='pending'",
-            )
-            .bind(&resolved_at)
-            .bind(&confirmation_id)
-            .execute(&ctx.pool)
-            .await;
-            return Err(tool_error(
-                "COMPUTER_STOPPED",
-                "用户已停止本次运行的电脑操作；本次运行内不要再调用电脑工具",
-                false,
-            ));
-        }
-        if state.foreground_mode.as_deref() == Some("allow_run") {
-            return Ok(());
-        }
-        let status: Option<String> = sqlx::query_scalar(
-            "SELECT status FROM computer_confirmations WHERE id = ?",
-        )
-        .bind(&confirmation_id)
-        .fetch_optional(&ctx.pool)
-        .await
-        .map_err(|error| tool_error("COMPUTER_CONTROL_UNAVAILABLE", format!("读取前台确认失败: {error}"), true))?;
-        match status.as_deref() {
-            Some("allowed") => return Ok(()),
-            Some("skipped") => {
-                return Err(tool_error(
-                    "FOREGROUND_SKIPPED",
-                    "用户跳过了前台确认，这一步未执行；请换用其他方式或让用户手动完成",
-                    false,
-                ));
-            }
-            Some("cancelled") => {
-                return Err(tool_error(
-                    "FOREGROUND_CANCELLED",
-                    "前台确认已取消，这一步未执行",
-                    false,
-                ));
-            }
-            Some("expired") => {
-                return Err(tool_error(
-                    "FOREGROUND_CONFIRM_TIMEOUT",
-                    "等待前台确认超时，这一步未执行；请告知用户或改用其他方式",
-                    false,
-                ));
-            }
-            Some("pending") => {}
-            _ => {
-                return Err(tool_error(
-                    "FOREGROUND_CANCELLED",
-                    "前台确认记录不存在，这一步未执行",
-                    false,
-                ));
-            }
-        }
-        let run_status: Option<String> = sqlx::query_scalar("SELECT status FROM runs WHERE run_id = ?")
-            .bind(&ctx.run_id)
-            .fetch_optional(&ctx.pool)
-            .await
-            .map_err(|error| tool_error("COMPUTER_CONTROL_UNAVAILABLE", format!("读取运行状态失败: {error}"), true))?;
-        if !matches!(run_status.as_deref(), Some("dispatching") | Some("running")) {
-            let resolved_at = crate::iso_now();
-            let _ = sqlx::query(
-                "UPDATE computer_confirmations SET status='cancelled', resolved_at=? WHERE id=? AND status='pending'",
-            )
-            .bind(&resolved_at)
-            .bind(&confirmation_id)
-            .execute(&ctx.pool)
-            .await;
-            return Err(tool_error(
-                "FOREGROUND_CANCELLED",
-                "运行已结束，前台步骤未执行",
-                false,
-            ));
-        }
-        if started.elapsed().as_secs() >= timeout_secs {
-            let resolved_at = crate::iso_now();
-            let _ = sqlx::query(
-                "UPDATE computer_confirmations SET status='expired', resolved_at=? WHERE id=? AND status='pending'",
-            )
-            .bind(&resolved_at)
-            .bind(&confirmation_id)
-            .execute(&ctx.pool)
-            .await;
-            return Err(tool_error(
-                "FOREGROUND_CONFIRM_TIMEOUT",
-                "等待前台确认超时，这一步未执行；请告知用户或改用其他方式",
-                false,
-            ));
-        }
-        tokio::time::sleep(Duration::from_millis(120)).await;
-    }
+    (app, window_title)
 }
 
 pub async fn wait_for_control(ctx: &ToolContext) -> Result<(), Error> {

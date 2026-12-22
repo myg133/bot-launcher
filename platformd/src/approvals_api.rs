@@ -269,6 +269,10 @@ pub(super) async fn decide_approval_handler(
             "INVALID_APPROVAL_SCOPE",
             "scope 只能是 once / session / bot / global",
         ),
+        approvals::DecideError::InvalidForegroundScope => AppError::bad_request(
+            "INVALID_APPROVAL_SCOPE",
+            "前台确认只支持 scope=once 或 scope=session",
+        ),
         approvals::DecideError::FreshApprovalRequired => AppError::bad_request(
             "FRESH_APPROVAL_REQUIRED",
             "敏感配置变更每次都需要单独批准（仅支持 scope=once）",
@@ -381,12 +385,29 @@ async fn maybe_followup_approval(state: AppState, initial: approvals::ApprovalRo
         return;
     }
 
-    let message = format!(
-        "用户已在审批卡批准工具 {} 的执行（approvalId={}）。请继续之前的任务：如果该工具尚未执行，请立即使用相同参数重试该工具调用；如果已经执行，请汇总结果。参数预览：{}",
-        current.tool_name,
-        current.id,
-        preview_json(&current.args)
-    );
+    let message = if let Some(original_tool) = current.tool_name.strip_prefix("foreground:") {
+        let target = current
+            .args
+            .get("target")
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+            .unwrap_or("当前前台窗口");
+        let original_args = current.args.get("args").unwrap_or(&current.args);
+        format!(
+            "用户已在审批卡确认前台操作（approvalId={}，目标 {}）。请继续之前的任务：立即使用相同参数重试工具 {} 的调用；参数预览：{}",
+            current.id,
+            target,
+            original_tool,
+            preview_json(original_args)
+        )
+    } else {
+        format!(
+            "用户已在审批卡批准工具 {} 的执行（approvalId={}）。请继续之前的任务：如果该工具尚未执行，请立即使用相同参数重试该工具调用；如果已经执行，请汇总结果。参数预览：{}",
+            current.tool_name,
+            current.id,
+            preview_json(&current.args)
+        )
+    };
     let mut attempts = 0u32;
     let started = loop {
         match start_run_for_session(&state, &current.session_id, &message).await {

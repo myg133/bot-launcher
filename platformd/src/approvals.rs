@@ -71,6 +71,7 @@ pub enum DecideError {
     AlreadyDecided(String),
     Expired(String),
     InvalidScope,
+    InvalidForegroundScope,
     FreshApprovalRequired,
     Db(sqlx::Error),
 }
@@ -728,6 +729,12 @@ pub async fn decide_approval(
         && scope.unwrap_or("once").trim() != "once"
     {
         return Err(DecideError::FreshApprovalRequired);
+    }
+    if approve
+        && approval.tool_name.starts_with("foreground:")
+        && !matches!(scope.unwrap_or("once").trim(), "once" | "session")
+    {
+        return Err(DecideError::InvalidForegroundScope);
     }
 
     let now = iso_now();

@@ -9,12 +9,33 @@ impl Launcher {
             .find(|session| session.id == approval.session_id)
             .map(|session| one_line(&session.title))
             .unwrap_or_else(|| short_text(&approval.session_id, 16));
-        let sensitive_config = approval.tool_name == "settings_update"
+        let foreground_tool = approval
+            .tool_name
+            .strip_prefix("foreground:")
+            .map(str::to_string);
+        let sensitive_config = foreground_tool.is_none()
+            && approval.tool_name == "settings_update"
             && patch_touches_sensitive(&approval.args);
-        let args_text = short_text(
-            &one_line(&value_display_text(&approval.args)),
-            if sensitive_config { 300 } else { 160 },
-        );
+        let args_text = if let Some(original_tool) = foreground_tool.as_deref() {
+            let target = approval
+                .args
+                .get("target")
+                .and_then(Value::as_str)
+                .unwrap_or("当前前台窗口");
+            let original_args = approval.args.get("args").cloned().unwrap_or(Value::Null);
+            short_text(
+                &one_line(&format!(
+                    "{original_tool} · 目标 {target} · {}",
+                    value_display_text(&original_args)
+                )),
+                300,
+            )
+        } else {
+            short_text(
+                &one_line(&value_display_text(&approval.args)),
+                if sensitive_config { 300 } else { 160 },
+            )
+        };
         let id = approval.id.clone();
         let mut buttons = div()
             .flex()
@@ -32,6 +53,26 @@ impl Launcher {
                     this.on_approval_decision(request_id.clone(), "approve", Some("once"), cx)
                 }),
             ));
+        } else if foreground_tool.is_some() {
+            for (label, scope, kind) in [
+                ("允许一次", "once", ButtonKind::Primary),
+                ("本会话允许", "session", ButtonKind::Ghost),
+            ] {
+                let request_id = id.clone();
+                buttons = buttons.child(action_button(
+                    format!("approval-{}-{scope}", approval.id),
+                    label,
+                    kind,
+                    cx.listener(move |this, _, _, cx| {
+                        this.on_approval_decision(
+                            request_id.clone(),
+                            "approve",
+                            Some(scope),
+                            cx,
+                        )
+                    }),
+                ));
+            }
         } else {
             for (label, scope, kind) in [
                 ("允许一次", "once", ButtonKind::Primary),
@@ -88,7 +129,10 @@ impl Launcher {
                         div()
                             .text_sm()
                             .text_color(rgb(ACCENT))
-                            .child(format!("待审批 · {}", approval.tool_name)),
+                            .child(match foreground_tool.as_deref() {
+                                Some(tool) => format!("待审批 · 前台确认 · {tool}"),
+                                None => format!("待审批 · {}", approval.tool_name),
+                            }),
                     )
                     .child(
                         div()
@@ -106,7 +150,17 @@ impl Launcher {
                     .child(args_text),
             )
             .child(buttons);
-        if sensitive_config {
+        if let Some(tool) = foreground_tool.as_deref() {
+            card = card.child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(ACCENT))
+                    .whitespace_normal()
+                    .child(format!(
+                        "{tool} 需要将目标窗口带到前台或发送桌面输入；本会话允许后，该工具的后续前台操作免确认。"
+                    )),
+            );
+        } else if sensitive_config {
             card = card.child(
                 div()
                     .text_xs()
