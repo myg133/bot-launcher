@@ -1,0 +1,16 @@
+[package]
+name = "pibot-pack"
+version = "0.1.0"
+edition = "2021"
+description = "Portable bundle assembler for PiBot"
+license-file = "../LICENSE"
+
+[[bin]]
+name = "pibot-pack"
+path = "src/main.rs"
+
+[dependencies]
+crc32fast = "=1.5.6"
+flate2 = "=1.1.11"
+serde_json = "=1.0.157"
+sha2 = "=0.10.9"

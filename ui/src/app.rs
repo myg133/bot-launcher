@@ -4,6 +4,7 @@ impl Launcher {
     pub(crate) fn new(
         window: &mut Window,
         initial: LaunchOptions,
+        control_listener: ipc::ControlListener,
         cx: &mut Context<Self>,
     ) -> Self {
         let (cmd_tx, cmd_rx) = mpsc::channel();
@@ -11,7 +12,7 @@ impl Launcher {
         let base_url =
             std::env::var("PIBOT_URL").unwrap_or_else(|_| worker::DEFAULT_URL.to_string());
         worker::spawn(base_url, cmd_rx, evt_tx.clone());
-        ipc::spawn_listener(evt_tx);
+        ipc::spawn_listener(control_listener, evt_tx);
 
         let initial_message_placeholder = if initial.mode == WindowMode::Quick {
             "输入消息，Enter 发送 · Shift+Enter 换行"
@@ -858,6 +859,10 @@ impl Launcher {
                 let _ = self.cmd_tx.send(Command::RefreshSettings);
             }
             ControlAction::Hide => self.hide_from_control(cx),
+            ControlAction::Quit => {
+                self.hide_from_control(cx);
+                cx.quit();
+            }
         }
         cx.notify();
     }

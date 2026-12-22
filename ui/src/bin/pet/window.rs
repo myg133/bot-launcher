@@ -16,22 +16,37 @@ use super::state::{
 use super::view::PetView;
 
 pub(crate) fn control_launcher(action: &str, session_id: Option<&str>) {
-    let script = std::env::var("PIBOT_TOGGLE_SCRIPT").unwrap_or_else(|_| {
-        format!(
-            "{}/../scripts/pibot-toggle.sh",
-            env!("CARGO_MANIFEST_DIR")
-        )
-    });
-    let mut command = Command::new(script);
-    command.arg(action);
+    let launcher = std::env::var("PIBOT_LAUNCHER_BIN")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::current_exe()
+                .ok()
+                .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf))
+                .map(|dir| dir.join(format!("pibot-launcher{}", std::env::consts::EXE_SUFFIX)))
+        });
+    let Some(launcher) = launcher else {
+        eprintln!("pibot-pet: 无法定位 pibot-launcher");
+        return;
+    };
+    let mut command = Command::new(launcher);
+    command.arg("--toggle").arg(action);
     if let Some(session_id) = session_id.filter(|value| !value.trim().is_empty()) {
         command.arg("--session").arg(session_id);
     }
-    let _ = command
+    command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    if let Err(error) = command.spawn() {
+        eprintln!("pibot-pet: 无法启动 launcher 控制: {error}");
+    }
 }
 
 fn primary_screen_bounds(cx: &App) -> (f32, f32, f32, f32) {

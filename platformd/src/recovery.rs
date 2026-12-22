@@ -154,6 +154,10 @@ pub(super) async fn start_sidecar_if_configured(
         .stdout(Stdio::from(log))
         .stderr(Stdio::from(log_err))
         .kill_on_drop(true);
+    #[cfg(windows)]
+    {
+        cmd.creation_flags(0x0800_0000);
+    }
     let child = cmd
         .spawn()
         .map_err(|e| format!("启动 sidecar {} 失败: {e}", binary.display()))?;
@@ -678,18 +682,25 @@ pub(super) fn spawn_sidecar_supervisor(state: AppState) {
 }
 
 pub(super) async fn wait_for_shutdown_signal() {
-    let sigterm = async {
-        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
-            Ok(mut signal) => {
-                signal.recv().await;
+    #[cfg(unix)]
+    {
+        let sigterm = async {
+            match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+                Ok(mut signal) => {
+                    signal.recv().await;
+                }
+                Err(_) => {
+                    std::future::pending::<()>().await;
+                }
             }
-            Err(_) => {
-                std::future::pending::<()>().await;
-            }
+        };
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = sigterm => {}
         }
-    };
-    tokio::select! {
-        _ = tokio::signal::ctrl_c() => {}
-        _ = sigterm => {}
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
     }
 }

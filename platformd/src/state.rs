@@ -1,7 +1,7 @@
 use sqlx::sqlite::SqlitePool;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
-use tokio::sync::{Mutex, RwLock};
+use tokio::sync::{Mutex, Notify, RwLock};
 
 use crate::config::{ConfigFile, MutableSettings};
 
@@ -19,6 +19,7 @@ pub(crate) struct Inner {
     pub(crate) post_lock: Mutex<()>,
     pub(crate) settings_write_lock: Mutex<()>,
     pub(crate) shutdown: AtomicBool,
+    pub(crate) shutdown_notify: Notify,
     pub(crate) sidecar_child: Arc<Mutex<Option<tokio::process::Child>>>,
     pub(crate) browser: Arc<crate::browser::BrowserManager>,
     pub(crate) background: Arc<crate::background::BackgroundManager>,

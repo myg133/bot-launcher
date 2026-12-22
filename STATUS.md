@@ -1,4 +1,4 @@
-# 当前状态（2026-12-20）
+# 当前状态（2026-12-22）
 
 ## 一句话结论
 
@@ -7,6 +7,9 @@
 ## 已完成与已验证事实
 
 ### 1. 构建与验证结果
+
+- 本轮统一入口与便携单包：新增 Rust workspace 成员 `supervisor`（二进制 `pibot`）与 `packaging`（二进制 `pibot-pack`）。`pibot` 按可执行文件/`PIBOT_ROOT` 定位包根，解析 `config/config.json` 的相对数据/日志/二进制路径，提供 `start|stop|status|toggle-quick|show-quick|show-full|new-quick|show-settings|hide|quit|install|uninstall`；常驻监督器负责单实例锁（Unix `flock`、Windows `CreateMutexW`）、信号/停止事件、`platformd` 健康检查与重启、`pet` 监控与重启、日志写入 `logs/`、退出时经 `/api/shutdown` 优雅停止 sidecar 与子进程；Windows 增加托盘菜单、`RegisterHotKey` 全局热键（按 `defaults.ui.hotkey`）、退出事件与 `HKCU\...\Run` 自启动，Linux 写入 XDG autostart。`platformd` 新增受 `apiToken` 保护的 `POST /api/shutdown`；`pibot-launcher` 新增 `--ctl quit` 与 `--toggle`（发送控制失败时按目标模式自启动，含 Linux XIM 环境回退），宠物改为直接调同目录 launcher；Unix launcher 控制 socket 与 Windows 每会话 named pipe/单实例 mutex 统一在 `ui/src/ipc.rs`。supervisor 启动子进程与 `platformd` 启动 sidecar 在 Windows 下加 `CREATE_NO_WINDOW`，UI/pet/supervisor 使用 GUI subsystem。`pibot-pack` 从现有 binaries/config templates 组装 `PiBot-<version>-<platform>-<arch>/` 与纯 Rust 实现的 ZIP，生成相对路径 `config.json`/`sidecar.json`（Linux pi 使用相对 bridge 脚本，Windows 启用 sidecar 引擎自动发现）、`VERSION`、`README.txt`、`LICENSE`/sidecar 许可证与 `SHA256SUMS`，可选 `--visiond-bin`/`--models-dir`；新增 `.github/workflows/ci.yml` 覆盖 Ubuntu/Windows 测试、构建与打包检查。
+- 本轮跨平台构建基线：`agent-sidecar-contracts` 固定 vendored 到 `vendor/agent-sidecar-contracts/`（来源 `agent_sidecar@722f59b`，保留 MITNC `LICENSE`），移除 `platformd/Cargo.toml` 的本机绝对路径；`atspi`/`zbus`/`x11rb` 改为 Linux target 依赖，`a11y` 拆分为 `a11y/linux.rs` 与跨平台 stub，`x11rb` 空闲查询和 SIGTERM 处理按平台 gating。验证：`cargo check --offline`、`cargo check --manifest-path ui/Cargo.toml --offline` 通过；`cargo test --offline`（contracts 2 + supervisor 1 + platformd 16）+ UI `20 + 8` 通过；`cargo build --release --offline` 与 UI release 重建通过；Windows `x86_64-pc-windows-gnu` 目标 `cargo check` 覆盖 `pibot-platformd`/`pibot`/`pibot-pack`（宿主 gcc 编译 sqlite 检查）与 `pibot-launcher`/`pibot-pet`（临时 windres 桩通过 GPUI Windows 资源编译步骤）；本机 Linux release 打包得到 `dist/PiBot-0.1.0-linux-x64.zip`（22,536,656 bytes，核心 57.6 MB 未压缩）；解压后 `sha256sum -c SHA256SUMS` 全部 OK，隔离 Xvfb(`:95`)+临时 HOME 下从解压包启动，`pibot status` 显示 platformd/pet/supervisor 在线，`/api/engines` 通过相对 `scripts/pi-mcp-bridge-filter.sh` 返回 pi 1.10.0，`pibot install/uninstall` 写入/删除 XDG autostart，第二次 `pibot` 单实例退出，`toggle-quick/show-full/hide/quit` 及重新拉起/停止无残留进程、端口 9410/9411 释放；live 桌面进程未在本轮重启。
 
 - 热键失焦竞态修复：定位到 i3 热键从快捷窗激活态触发时，GPUI `observe_window_activation` 先收到瞬时失焦并立即 `hide_window`，随后控制事件 `ToggleQuick` 看到 `hidden=true` 又重开，导致热键无法收起/首显不稳定；改为快捷窗激活 320ms 宽限 + 失焦后延迟 220ms 且用 `quick_activation_epoch` 取消（热键控制先收起则延迟任务 no-op；用户点其他窗口则正常自动收起），移除受 i3 按键抓取瞬时影响的 xdotool 可见性探测并恢复单一 `hidden` 状态机；无鼠标下桌宠时快捷定位回退到最右桌宠，热键与单击统一锚定桌宠上方。验证：`cargo check`、`cargo test --manifest-path ui/Cargo.toml --offline` 19+8 通过、release 重建；隔离 i3 实际按键 `super+shift+p` 激活态隐藏/隐藏态显示循环、失焦隐藏通过；live release 实际按键记录光标居中时快捷窗仍定位到桌宠上方 `x=1177 y=243 735×595`（物理），激活态按键成功收起、再次按键显示，切其他窗口自动收起，桌宠保持右下角 `x=1639 y=846`，最终 launcher 隐藏待命。
 

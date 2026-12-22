@@ -1,3 +1,5 @@
+#![cfg_attr(all(target_os = "windows", not(test)), windows_subsystem = "windows")]
+
 mod actions;
 mod app;
 mod chat;
@@ -293,7 +295,7 @@ impl gpui::Focusable for Launcher {
     }
 }
 
-fn run_example(initial: LaunchOptions) {
+fn run_example(initial: LaunchOptions, control_listener: ipc::ControlListener) {
     let width = match initial.mode {
         WindowMode::Quick => QUICK_WINDOW_W,
         WindowMode::Full => DEFAULT_FULL_WINDOW_W,
@@ -327,7 +329,8 @@ fn run_example(initial: LaunchOptions) {
                 ..Default::default()
             },
             |window, cx| {
-                let launcher = cx.new(|cx| Launcher::new(window, initial, cx));
+                let launcher =
+                    cx.new(|cx| Launcher::new(window, initial, control_listener, cx));
                 if !launcher.read(cx).show_settings {
                     let input = launcher.read(cx).msg_input.clone();
                     TextInput::focus(&input, window, cx);
@@ -339,6 +342,109 @@ fn run_example(initial: LaunchOptions) {
         ipc::ensure_launcher_visible_on_start();
         cx.activate(true);
     });
+}
+
+fn launch_args_for_control(
+    action: ControlAction,
+    session_id: Option<&str>,
+) -> Option<Vec<String>> {
+    let mut args = match action {
+        ControlAction::ToggleQuick | ControlAction::ShowQuick => vec!["--quick".to_string()],
+        ControlAction::NewQuick => vec!["--quick".to_string(), "--new-session".to_string()],
+        ControlAction::ShowFull => vec!["--full".to_string()],
+        ControlAction::ShowSettings => vec!["--settings".to_string()],
+        ControlAction::Hide | ControlAction::Quit => return None,
+    };
+    if action != ControlAction::NewQuick {
+        if let Some(session) = session_id.filter(|value| !value.trim().is_empty()) {
+            args.push("--session".to_string());
+            args.push(session.to_string());
+        }
+    }
+    Some(args)
+}
+
+#[cfg(target_os = "linux")]
+fn apply_linux_xim_env(command: &mut std::process::Command) {
+    if std::env::var_os("XMODIFIERS")
+        .map(|value| !value.is_empty())
+        .unwrap_or(false)
+    {
+        return;
+    }
+    let Ok(output) = std::process::Command::new("xprop")
+        .args(["-root", "XIM_SERVERS"])
+        .output()
+    else {
+        return;
+    };
+    let text = String::from_utf8_lossy(&output.stdout);
+    let Some(start) = text.find("@server=") else {
+        return;
+    };
+    let value = text[start + "@server=".len()..]
+        .chars()
+        .take_while(|ch| !matches!(ch, '"' | ',' | ' ' | '\t' | '\r' | '\n'))
+        .collect::<String>();
+    if !value.is_empty() {
+        command.env("XMODIFIERS", format!("@im={value}"));
+    }
+}
+
+fn run_toggle_command(args: &[String]) -> i32 {
+    let action = args
+        .iter()
+        .position(|arg| arg == "--toggle")
+        .and_then(|position| args.get(position + 1))
+        .map(String::as_str)
+        .filter(|value| !value.starts_with("--") && !value.trim().is_empty())
+        .unwrap_or("toggle-quick");
+    let session = args
+        .iter()
+        .position(|arg| arg == "--session")
+        .and_then(|position| args.get(position + 1))
+        .cloned();
+    let request = match ipc::control_request(action, session) {
+        Ok(request) => request,
+        Err(error) => {
+            eprintln!("pibot-launcher: {error}");
+            return 1;
+        }
+    };
+    if ipc::send_control(&request).is_ok() {
+        return 0;
+    }
+    let Some(initial_args) = launch_args_for_control(request.action, request.session_id.as_deref())
+    else {
+        return 0;
+    };
+    let exe = match std::env::current_exe() {
+        Ok(exe) => exe,
+        Err(error) => {
+            eprintln!("pibot-launcher: 无法定位自身可执行文件: {error}");
+            return 1;
+        }
+    };
+    let mut command = std::process::Command::new(exe);
+    command
+        .args(&initial_args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(target_os = "linux")]
+    apply_linux_xim_env(&mut command);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    match command.spawn() {
+        Ok(_) => 0,
+        Err(error) => {
+            eprintln!("pibot-launcher: 启动界面失败: {error}");
+            1
+        }
+    }
 }
 
 fn parse_launch_options() -> LaunchOptions {
@@ -369,6 +475,9 @@ fn parse_launch_options() -> LaunchOptions {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|arg| arg == "--toggle") {
+        std::process::exit(run_toggle_command(&args));
+    }
     if let Some(position) = args.iter().position(|arg| arg == "--ctl") {
         let action = args
             .get(position + 1)
@@ -394,12 +503,71 @@ fn main() {
         };
         std::process::exit(status);
     }
-    run_example(parse_launch_options());
+    let options = parse_launch_options();
+    match ipc::claim_control_listener() {
+        Ok(Some(listener)) => run_example(options, listener),
+        Ok(None) => {
+            let action = if options.show_settings {
+                "show-settings"
+            } else if options.new_session {
+                "new-quick"
+            } else if options.mode == WindowMode::Quick {
+                "show-quick"
+            } else {
+                "show-full"
+            };
+            let request = match ipc::control_request(action, options.session_id) {
+                Ok(request) => request,
+                Err(error) => {
+                    eprintln!("pibot-launcher: {error}");
+                    std::process::exit(1);
+                }
+            };
+            if let Err(error) = ipc::send_control(&request) {
+                eprintln!("pibot-launcher: {error}");
+                std::process::exit(1);
+            }
+        }
+        Err(error) => {
+            eprintln!("pibot-launcher: {error}");
+            std::process::exit(1);
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn toggle_control_maps_to_initial_window_args() {
+        assert_eq!(
+            launch_args_for_control(ControlAction::ToggleQuick, None),
+            Some(vec!["--quick".to_string()])
+        );
+        assert_eq!(
+            launch_args_for_control(ControlAction::ShowQuick, Some("s1")),
+            Some(vec!["--quick".to_string(), "--session".to_string(), "s1".to_string()])
+        );
+        assert_eq!(
+            launch_args_for_control(ControlAction::NewQuick, Some("s1")),
+            Some(vec!["--quick".to_string(), "--new-session".to_string()])
+        );
+        assert_eq!(
+            launch_args_for_control(ControlAction::ShowFull, None),
+            Some(vec!["--full".to_string()])
+        );
+        assert_eq!(
+            launch_args_for_control(ControlAction::ShowSettings, Some("s1")),
+            Some(vec![
+                "--settings".to_string(),
+                "--session".to_string(),
+                "s1".to_string()
+            ])
+        );
+        assert_eq!(launch_args_for_control(ControlAction::Hide, None), None);
+        assert_eq!(launch_args_for_control(ControlAction::Quit, None), None);
+    }
 
     #[test]
     fn streaming_text_decodes_complete_and_partial_json() {

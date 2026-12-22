@@ -38,6 +38,7 @@ pub(crate) enum ControlAction {
     NewQuick,
     ShowSettings,
     Hide,
+    Quit,
 }
 
 #[derive(Clone, Debug, PartialEq)]

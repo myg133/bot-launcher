@@ -1,0 +1,412 @@
+#[cfg(unix)]
+use std::fs::{File, OpenOptions};
+#[cfg(not(windows))]
+use std::path::PathBuf;
+use std::path::Path;
+use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(windows)]
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
+
+static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
+
+#[derive(Debug)]
+pub enum LockError {
+    AlreadyRunning,
+    Other(String),
+}
+
+#[cfg(unix)]
+pub struct InstanceLock {
+    _file: File,
+}
+
+#[cfg(windows)]
+pub struct InstanceLock {
+    handle: usize,
+}
+
+#[cfg(windows)]
+impl Drop for InstanceLock {
+    fn drop(&mut self) {
+        unsafe {
+            windows_sys::Win32::Foundation::CloseHandle(self.handle as windows_sys::Win32::Foundation::HANDLE);
+        }
+    }
+}
+
+pub fn reset_stop_flag() {
+    STOP_REQUESTED.store(false, Ordering::SeqCst);
+}
+
+#[cfg(windows)]
+pub fn request_local_stop() {
+    STOP_REQUESTED.store(true, Ordering::SeqCst);
+}
+
+pub fn configure_hidden(command: &mut Command) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        unsafe {
+            command.pre_exec(|| {
+                libc::setsid();
+                Ok(())
+            });
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+    }
+}
+
+pub fn attach_parent_console() {
+    #[cfg(windows)]
+    unsafe {
+        windows_sys::Win32::System::Console::AttachConsole(
+            windows_sys::Win32::System::Console::ATTACH_PARENT_PROCESS,
+        );
+    }
+}
+
+pub fn acquire_instance_lock(data_dir: &Path) -> Result<InstanceLock, LockError> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::io::AsRawFd;
+        std::fs::create_dir_all(data_dir)
+            .map_err(|error| LockError::Other(format!("无法创建数据目录: {error}")))?;
+        let file = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .open(data_dir.join("supervisor.lock"))
+            .map_err(|error| LockError::Other(format!("无法打开 supervisor 锁文件: {error}")))?;
+        let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+        if rc != 0 {
+            let error = std::io::Error::last_os_error();
+            if error.raw_os_error() == Some(libc::EWOULDBLOCK) {
+                return Err(LockError::AlreadyRunning);
+            }
+            return Err(LockError::Other(format!("获取 supervisor 锁失败: {error}")));
+        }
+        Ok(InstanceLock { _file: file })
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS};
+        use windows_sys::Win32::System::Threading::CreateMutexW;
+        let _ = data_dir;
+        let name: Vec<u16> = "Local\\pibot-supervisor"
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let handle = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
+        if handle.is_null() {
+            return Err(LockError::Other(format!(
+                "创建 supervisor 单实例锁失败 (error {})",
+                unsafe { GetLastError() }
+            )));
+        }
+        if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+            unsafe {
+                CloseHandle(handle);
+            }
+            return Err(LockError::AlreadyRunning);
+        }
+        Ok(InstanceLock {
+            handle: handle as usize,
+        })
+    }
+}
+
+#[cfg(unix)]
+extern "C" fn stop_signal_handler(_signal: libc::c_int) {
+    STOP_REQUESTED.store(true, Ordering::SeqCst);
+}
+
+#[cfg(windows)]
+static STOP_EVENT: OnceLock<usize> = OnceLock::new();
+
+#[cfg(windows)]
+fn stop_event_name() -> Vec<u16> {
+    "Local\\pibot-supervisor-stop"
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect()
+}
+
+pub fn install_stop_handler() {
+    #[cfg(unix)]
+    unsafe {
+        libc::signal(
+            libc::SIGTERM,
+            stop_signal_handler as *const () as libc::sighandler_t,
+        );
+        libc::signal(
+            libc::SIGINT,
+            stop_signal_handler as *const () as libc::sighandler_t,
+        );
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Threading::CreateEventW;
+        let name = stop_event_name();
+        let handle = unsafe { CreateEventW(std::ptr::null(), 1, 0, name.as_ptr()) };
+        if !handle.is_null() {
+            let _ = STOP_EVENT.set(handle as usize);
+        }
+    }
+}
+
+pub fn stop_requested() -> bool {
+    if STOP_REQUESTED.load(Ordering::SeqCst) {
+        return true;
+    }
+    #[cfg(windows)]
+    if let Some(handle) = STOP_EVENT.get() {
+        use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
+        use windows_sys::Win32::System::Threading::WaitForSingleObject;
+        let event = *handle as windows_sys::Win32::Foundation::HANDLE;
+        return unsafe { WaitForSingleObject(event, 0) == WAIT_OBJECT_0 };
+    }
+    false
+}
+
+pub fn request_supervisor_stop(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        if unsafe { libc::kill(pid as i32, libc::SIGTERM) } == 0 {
+            return true;
+        }
+        false
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{OpenEventW, SetEvent, EVENT_MODIFY_STATE};
+        let name = stop_event_name();
+        let handle = unsafe { OpenEventW(EVENT_MODIFY_STATE, 0, name.as_ptr()) };
+        if !handle.is_null() {
+            let ok = unsafe { SetEvent(handle) };
+            unsafe {
+                CloseHandle(handle);
+            }
+            if ok != 0 {
+                return true;
+            }
+        }
+        if process_alive(pid) {
+            terminate_process(pid);
+            return true;
+        }
+        false
+    }
+}
+
+pub fn process_alive(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        let rc = unsafe { libc::kill(pid as i32, 0) };
+        rc == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
+        use windows_sys::Win32::System::Threading::{
+            GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if handle.is_null() {
+            return false;
+        }
+        let mut code = 0u32;
+        let ok = unsafe { GetExitCodeProcess(handle, &mut code) };
+        unsafe {
+            CloseHandle(handle);
+        }
+        ok != 0 && code == STILL_ACTIVE as u32
+    }
+}
+
+pub fn terminate_process(pid: u32) {
+    if pid == 0 {
+        return;
+    }
+    #[cfg(unix)]
+    {
+        unsafe {
+            libc::kill(pid as i32, libc::SIGTERM);
+        }
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            if !process_alive(pid) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        unsafe {
+            libc::kill(pid as i32, libc::SIGKILL);
+        }
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
+        let handle = unsafe { OpenProcess(PROCESS_TERMINATE, 0, pid) };
+        if !handle.is_null() {
+            unsafe {
+                TerminateProcess(handle, 1);
+                CloseHandle(handle);
+            }
+        }
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            if !process_alive(pid) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+pub fn read_pid(path: &Path) -> Option<u32> {
+    let text = std::fs::read_to_string(path).ok()?;
+    text.trim().parse::<u32>().ok().filter(|pid| *pid > 0)
+}
+
+pub fn write_pid(path: &Path, pid: u32) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|error| format!("创建 PID 目录失败: {error}"))?;
+    }
+    std::fs::write(path, format!("{pid}\n"))
+        .map_err(|error| format!("写入 PID 文件 {} 失败: {error}", path.display()))
+}
+
+pub fn remove_pid(path: &Path) {
+    let _ = std::fs::remove_file(path);
+}
+
+pub fn install_autostart(exe: &Path) -> Result<String, String> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+        use windows_sys::Win32::System::Registry::{
+            RegCloseKey, RegOpenKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE,
+            REG_SZ,
+        };
+        let subkey = wide("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+        let mut key: HKEY = std::ptr::null_mut();
+        let rc = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, subkey.as_ptr(), 0, KEY_SET_VALUE, &mut key) };
+        if rc != ERROR_SUCCESS {
+            return Err(format!("打开 Windows Run 注册表项失败 (error {rc})"));
+        }
+        let value = wide(&format!("\"{}\"", exe.display()));
+        let name = wide("PiBot");
+        let rc = unsafe {
+            RegSetValueExW(
+                key,
+                name.as_ptr(),
+                0,
+                REG_SZ,
+                value.as_ptr() as *const u8,
+                (value.len() * 2) as u32,
+            )
+        };
+        unsafe {
+            RegCloseKey(key);
+        }
+        if rc != ERROR_SUCCESS {
+            return Err(format!("写入 Windows 自启动项失败 (error {rc})"));
+        }
+        Ok("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\PiBot".to_string())
+    }
+    #[cfg(not(windows))]
+    {
+        let home = std::env::var("HOME")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .ok_or_else(|| "缺少 HOME，无法确定自启动目录".to_string())?;
+        let base = std::env::var("XDG_CONFIG_HOME")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(home).join(".config"));
+        let dir = base.join("autostart");
+        std::fs::create_dir_all(&dir)
+            .map_err(|error| format!("创建自启动目录失败: {error}"))?;
+        let path = dir.join("pibot.desktop");
+        let escaped = exe.to_string_lossy().replace('"', "\\\"");
+        let content = format!(
+            "[Desktop Entry]\nType=Application\nName=PiBot\nExec=\"{escaped}\" start\nX-GNOME-Autostart-enabled=true\nTerminal=false\n"
+        );
+        std::fs::write(&path, content)
+            .map_err(|error| format!("写入自启动文件 {} 失败: {error}", path.display()))?;
+        Ok(path.display().to_string())
+    }
+}
+
+pub fn uninstall_autostart() -> Result<Option<String>, String> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
+        use windows_sys::Win32::System::Registry::{
+            RegCloseKey, RegDeleteValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE,
+        };
+        let subkey = wide("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+        let mut key: HKEY = std::ptr::null_mut();
+        let rc = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, subkey.as_ptr(), 0, KEY_SET_VALUE, &mut key) };
+        if rc == ERROR_FILE_NOT_FOUND {
+            return Ok(None);
+        }
+        if rc != ERROR_SUCCESS {
+            return Err(format!("打开 Windows Run 注册表项失败 (error {rc})"));
+        }
+        let name = wide("PiBot");
+        let rc = unsafe { RegDeleteValueW(key, name.as_ptr()) };
+        unsafe {
+            RegCloseKey(key);
+        }
+        if rc == ERROR_SUCCESS {
+            return Ok(Some("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\PiBot".to_string()));
+        }
+        if rc == ERROR_FILE_NOT_FOUND {
+            return Ok(None);
+        }
+        Err(format!("删除 Windows 自启动项失败 (error {rc})"))
+    }
+    #[cfg(not(windows))]
+    {
+        let home = std::env::var("HOME")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .ok_or_else(|| "缺少 HOME，无法确定自启动目录".to_string())?;
+        let base = std::env::var("XDG_CONFIG_HOME")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(home).join(".config"));
+        let path = base.join("autostart").join("pibot.desktop");
+        if path.exists() {
+            std::fs::remove_file(&path)
+                .map_err(|error| format!("删除自启动文件 {} 失败: {error}", path.display()))?;
+            Ok(Some(path.display().to_string()))
+        } else {
+            Ok(None)
+        }
+    }
+}
+
+#[cfg(windows)]
+fn wide(value: &str) -> Vec<u16> {
+    value.encode_utf16().chain(std::iter::once(0)).collect()
+}

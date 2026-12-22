@@ -5,3 +5,4 @@ visiond/target/
 .sidecar-work/
 __pycache__/
 *.log
+dist/

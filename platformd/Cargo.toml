@@ -6,8 +6,7 @@ description = "Local platform daemon for the Pi Bot lightweight launcher"
 license-file = "../LICENSE"
 
 [dependencies]
-agent-sidecar-contracts = { path = "/home/myg133/Projects/agent_sidecar/crates/contracts" }
-atspi = { version = "=0.29.0", default-features = false, features = ["proxies"] }
+agent-sidecar-contracts = { path = "../vendor/agent-sidecar-contracts" }
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "json", "query", "tokio"] }
 base64 = "=0.22.1"
 chrono = { version = "=0.4.46", features = ["serde", "clock"] }
@@ -23,5 +22,8 @@ sqlx = { version = "=0.8.6", default-features = false, features = ["runtime-toki
 tokio = { version = "=1.54.2", features = ["rt-multi-thread", "macros", "net", "signal", "process", "fs", "time", "sync"] }
 tokio-tungstenite = "=0.24.0"
 uuid = { version = "=1.29.3", features = ["v4"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+atspi = { version = "=0.29.0", default-features = false, features = ["proxies"] }
 x11rb = { version = "=0.13.2", default-features = false, features = ["screensaver"] }
 zbus = { version = "=5.19.0", default-features = false, features = ["tokio"] }

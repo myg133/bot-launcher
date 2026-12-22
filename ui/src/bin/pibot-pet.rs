@@ -1,3 +1,5 @@
+#![cfg_attr(all(target_os = "windows", not(test)), windows_subsystem = "windows")]
+
 //! Desktop pet companion for Pi Launcher.
 //!
 //! One process hosts the persistent default-bot pet window (`pi`) plus a

@@ -116,34 +116,38 @@ pub struct UserActivity {
 
 /// Query X11 user idle time and whether the screen saver / lock is active.
 pub fn query_user_activity() -> Option<UserActivity> {
-    if cfg!(not(target_os = "linux")) {
-        return None;
-    }
-    if std::env::var("DISPLAY")
-        .map(|value| value.trim().is_empty())
-        .unwrap_or(true)
+    #[cfg(target_os = "linux")]
     {
-        return None;
-    }
-    if std::env::var("WAYLAND_DISPLAY")
-        .map(|value| !value.trim().is_empty())
-        .unwrap_or(false)
-        && std::env::var("DISPLAY")
+        if std::env::var("DISPLAY")
             .map(|value| value.trim().is_empty())
             .unwrap_or(true)
-    {
-        return None;
+        {
+            return None;
+        }
+        if std::env::var("WAYLAND_DISPLAY")
+            .map(|value| !value.trim().is_empty())
+            .unwrap_or(false)
+            && std::env::var("DISPLAY")
+                .map(|value| value.trim().is_empty())
+                .unwrap_or(true)
+        {
+            return None;
+        }
+        use x11rb::connection::Connection as _;
+        let (connection, screen_num) = x11rb::connect(None).ok()?;
+        let root = connection.setup().roots.get(screen_num)?.root;
+        let reply = x11rb::protocol::screensaver::query_info(&connection, root)
+            .ok()?
+            .reply()
+            .ok()?;
+        let locked = matches!(reply.state, 1 | 2);
+        Some(UserActivity {
+            idle_ms: reply.ms_since_user_input as u64,
+            locked,
+        })
     }
-    use x11rb::connection::Connection as _;
-    let (connection, screen_num) = x11rb::connect(None).ok()?;
-    let root = connection.setup().roots.get(screen_num)?.root;
-    let reply = x11rb::protocol::screensaver::query_info(&connection, root)
-        .ok()?
-        .reply()
-        .ok()?;
-    let locked = matches!(reply.state, 1 | 2);
-    Some(UserActivity {
-        idle_ms: reply.ms_since_user_input as u64,
-        locked,
-    })
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
 }

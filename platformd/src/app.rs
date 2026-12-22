@@ -79,6 +79,7 @@ pub(super) async fn run() -> Result<(), String> {
             post_lock: Mutex::new(()),
             settings_write_lock: Mutex::new(()),
             shutdown: AtomicBool::new(false),
+            shutdown_notify: tokio::sync::Notify::new(),
             sidecar_child: Arc::new(Mutex::new(sidecar_child)),
             browser,
             background,
@@ -104,6 +105,7 @@ pub(super) async fn run() -> Result<(), String> {
         .route("/healthz", get(health))
         .route("/internal/callbacks", post(handle_callback))
         .route("/api/health", get(health))
+        .route("/api/shutdown", post(request_shutdown))
         .route("/api/pet/state", get(pet::get_pet_state))
         .route("/api/engines", get(crate::engines::list_engines_handler))
         .route(
@@ -274,7 +276,10 @@ pub(super) async fn run() -> Result<(), String> {
     println!("callback url: {callback_url}");
     let shutdown_state = state.clone();
     let shutdown = async move {
-        wait_for_shutdown_signal().await;
+        tokio::select! {
+            _ = wait_for_shutdown_signal() => {}
+            _ = shutdown_state.inner.shutdown_notify.notified() => {}
+        }
         shutdown_state
             .inner
             .shutdown
@@ -291,4 +296,10 @@ pub(super) async fn run() -> Result<(), String> {
         .with_graceful_shutdown(shutdown)
         .await
         .map_err(|e| format!("服务异常退出: {e}"))
+}
+
+async fn request_shutdown(State(state): State<AppState>) -> Json<Value> {
+    state.inner.shutdown.store(true, Ordering::SeqCst);
+    state.inner.shutdown_notify.notify_one();
+    Json(json!({"ok": true}))
 }

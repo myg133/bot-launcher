@@ -153,7 +153,7 @@ flowchart LR
 }
 ```
 
-- `sidecar.example.json` 提供 fake 与 pi 两个引擎配置模板并启用 `discover_engines: true`（sidecar 启动与 refresh 时按内置/自定义 profile 自动发现本机 omp/mcode 等 CLI；已配置同名引擎优先；`version_args` 控制版本探测：pi 默认 `["--version"]` 并经包装脚本直通真实 pi，fake 显式 `[]` 关闭）；`pi` 模板的真实兼容配置使用 `scripts/pi-mcp-bridge-filter.sh`（绝对路径）包装 `pi`：`pi` 模板配置 `attachment_args: ["@{{attachmentPath}}"]`，把 `StepSpec.attachments` 物化后的图片/文件作为 `@路径` 传给 pi 视觉模型；该包装脚本设置 `MCP_DIRECT_TOOLS=platform` 与 `PI_MCP_CONFIG_MODE=exclusive`，为每次运行创建一次性 `--agent-dir`（只符号链接 auth.json/models.json、写入不含 packages/extensions 的最小 settings.json），只通过 `-e <pi-mcp-adapter>/index.ts` 显式加载适配器并强制 `--no-builtin-tools --no-extensions --no-skills --no-prompt-templates --no-context-files --no-approve`，剥离 `--approve`/其他 `-e`/项目 MCP；sanitized `mcp.json` 仅保留 platform 桥并强设 `disableProxyTool=true`，从而隔离用户扩展（本机已有 pi-subagents/rpiv-* 等）、项目扩展与全局其它 MCP；同时过滤 pi JSONL `message_end` 中重复的 `toolCall` 块，并把 sidecar 追加的 `--session-id <id>` 重写为 `--session <session-dir 内会话文件>`（agent-sidecar 每次 attempt 使用新的 `runs/<runId>/code` cwd，而 pi 的 `--session-id` 只查找当前目录，否则会新建同 ID 会话丢失历史）；保留 `--no-builtin-tools --mcp-config {{mcpConfig}} --session-dir {{sessionDir}}` + `resume_args: ["--session-id", "{{agentSessionId}}"]`、`tool_bridge: "mcp"`、`parser: "pi"`，支持真实 pi 会话 id 持久化与多轮恢复；`model_source: "engine"` 表示模型/凭据由本机 pi 配置提供。真实 pi 冒烟结果见 `STATUS.md`（模型 `opencode-go/deepseek-v4.1-flash`，单轮 `get_time` + `complete_step`、同会话多轮验证码 `7341` 恢复、`write_note` 审批与自动 followup 续跑、运行中取消收敛 `cancelled` 均通过；sidecar 的 `mcp_bridge` `complete_step` 仍不上报 usage，但 platformd 会从 wrapper tee 的 engine-raw JSONL `message_end.message.usage` 聚合 pi 的 input/output/cache/cost 并补写 runs.usage_json 与 usage_records，真实 pi 用量/费用已可查询）。sidecar 可选 `platform.stream_coalesce_ms` / `stream_coalesce_max_bytes` 合并 turn 增量（默认关闭）；也可配置 `platform.delivery: "sse"` 无回调交付（当前 platformd 使用默认 `callback` 模式）。
+- `sidecar.example.json` 仅提供 pi 引擎模板并启用 `discover_engines: true`（sidecar 启动与 refresh 时按内置/自定义 profile 自动发现本机 omp/mcode 等 CLI；已配置同名引擎优先；`version_args` 控制版本探测：pi 默认 `["--version"]` 并经包装脚本直通真实 pi）；`pi` 模板的真实兼容配置使用 `scripts/pi-mcp-bridge-filter.sh`（开发配置绝对路径，便携包生成相对路径）包装 `pi`：`pi` 模板配置 `attachment_args: ["@{{attachmentPath}}"]`，把 `StepSpec.attachments` 物化后的图片/文件作为 `@路径` 传给 pi 视觉模型；该包装脚本设置 `MCP_DIRECT_TOOLS=platform` 与 `PI_MCP_CONFIG_MODE=exclusive`，为每次运行创建一次性 `--agent-dir`（只符号链接 auth.json/models.json、写入不含 packages/extensions 的最小 settings.json），只通过 `-e <pi-mcp-adapter>/index.ts` 显式加载适配器并强制 `--no-builtin-tools --no-extensions --no-skills --no-prompt-templates --no-context-files --no-approve`，剥离 `--approve`/其他 `-e`/项目 MCP；sanitized `mcp.json` 仅保留 platform 桥并强设 `disableProxyTool=true`，从而隔离用户扩展（本机已有 pi-subagents/rpiv-* 等）、项目扩展与全局其它 MCP；同时过滤 pi JSONL `message_end` 中重复的 `toolCall` 块，并把 sidecar 追加的 `--session-id <id>` 重写为 `--session <session-dir 内会话文件>`（agent-sidecar 每次 attempt 使用新的 `runs/<runId>/code` cwd，而 pi 的 `--session-id` 只查找当前目录，否则会新建同 ID 会话丢失历史）；保留 `--no-builtin-tools --mcp-config {{mcpConfig}} --session-dir {{sessionDir}}` + `resume_args: ["--session-id", "{{agentSessionId}}"]`、`tool_bridge: "mcp"`、`parser: "pi"`，支持真实 pi 会话 id 持久化与多轮恢复；`model_source: "engine"` 表示模型/凭据由本机 pi 配置提供。真实 pi 冒烟结果见 `STATUS.md`（模型 `opencode-go/deepseek-v4.1-flash`，单轮 `get_time` + `complete_step`、同会话多轮验证码 `7341` 恢复、`write_note` 审批与自动 followup 续跑、运行中取消收敛 `cancelled` 均通过；sidecar 的 `mcp_bridge` `complete_step` 仍不上报 usage，但 platformd 会从 wrapper tee 的 engine-raw JSONL `message_end.message.usage` 聚合 pi 的 input/output/cache/cost 并补写 runs.usage_json 与 usage_records，真实 pi 用量/费用已可查询）。sidecar 可选 `platform.stream_coalesce_ms` / `stream_coalesce_max_bytes` 合并 turn 增量（默认关闭）；也可配置 `platform.delivery: "sse"` 无回调交付（当前 platformd 使用默认 `callback` 模式）。
 - `PUT /api/settings` 要求完整提交 `runtime`、`policy`、`ui` 三段（`sandbox` 可选，缺省为 `auto/network=false`）；`ui.scale` 范围 0.75–1.5、窗口宽高范围 360–2400 / 240–1600；校验失败返回 400 `INVALID_SETTINGS`。会话标题 trim 后 1–120 字符，否则 400 `INVALID_TITLE`。`apiToken` 非空时 `/api/*` 要求 `Authorization: Bearer <apiToken>`，launcher 从环境变量 `PIBOT_API_TOKEN` 读取并自动附加该请求头；`listen` 非回环地址会让 daemon 启动失败。
 
 ## 3. 构建与运行
@@ -184,6 +184,58 @@ source scripts/vision-worker.env.example  # 导出 PIBOT_VISION_* 后再启动/�
 构建配置：
 - 根 `.cargo/config.toml` 与 `ui/.cargo/config.toml` 默认 `offline = true`，使用本机 rsproxy 缓存；依赖齐全后构建不访问网络。`visiond/` 是独立 crate：首次构建需 `CARGO_NET_OFFLINE=false` 下载 `ort`/`image` 等 crates 和 ONNX Runtime 1.31 预编译库，缓存后 `--offline` 构建可用（不要显式设置 `CARGO_NET_OFFLINE=true` 环境变量给 `ort-sys`，会跳过已缓存库链接）。
 - 主工作区 release 启用 `opt-level = "s"`、`lto = "thin"`、`codegen-units = 1`、`strip = true`。
+
+### 3.1 统一入口与便携单包
+
+`pibot` 是跨平台入口/监督器，职责包括单实例锁、启动 `pibot-platformd`（由其拉起 `agent-sidecar`）、启动 `pibot-pet`、按需控制 `pibot-launcher`、健康检查、日志写入 `logs/`、优雅停止以及登录自启动。Windows 下额外提供系统托盘、全局热键（`defaults.ui.hotkey`）和 `HKCU\...\Run` 自启动项。Linux/macOS 的快捷热键仍由桌面环境绑定到 `pibot toggle-quick`。
+
+```bash
+# 构建全部二进制（workspace + UI 独立 workspace）
+cargo build --release --offline
+cargo build --manifest-path ui/Cargo.toml --release --offline
+
+# 组装便携包（Linux 示例；Windows 在 Windows 主机执行）
+target/release/pibot-pack \
+  --platform linux --arch x64 --version 0.1.0 \
+  --sidecar-bin ../agent_sidecar/target/release/agent-sidecar \
+  --out dist
+# Windows 示例：
+# target\release\pibot-pack.exe --platform windows --arch x64 --version 0.1.0 ^
+#   --sidecar-bin ..\agent_sidecar\target\release\agent-sidecar.exe --out dist
+# 可选：--visiond-bin visiond/target/release/pibot-visiond
+#       --models-dir .platform-data/vision-models
+```
+
+产物为 `dist/PiBot-<version>-<platform>-<arch>/` 和单个 `PiBot-<version>-<platform>-<arch>.zip`（Windows 使用 `.exe` 文件名与同名 `pibot.exe` 入口）。包内结构：
+
+```text
+PiBot-<version>-<platform>-<arch>/
+├─ pibot(.exe)
+├─ bin/{pibot-platformd,pibot-launcher,pibot-pet,agent-sidecar[,pibot-visiond]}(.exe)
+├─ config/{config.json,sidecar.json}
+├─ data/ logs/ models/
+├─ licenses/{AGPLNC-1.0-LICENSE,sidecar-MITNC-1.0.txt}
+├─ scripts/pi-mcp-bridge-filter.sh   # 非 Windows
+├─ README.txt  VERSION  SHA256SUMS
+```
+
+`config/config.json` 使用 `dataDir: "../data"`、`sidecar.binary: "../bin/agent-sidecar"`、`configPath: "sidecar.json"`、`workRoot: "../data/sidecar-work"`，全部相对包根解析；`sidecar.json` 在非 Windows 下使用相对 `scripts/pi-mcp-bridge-filter.sh`，Windows 下启用 `discover_engines: true` 自动发现外部 CLI。核心包不包含外部引擎（`pi`/`omp`/`mcode`）、模型权重和 `visiond`；`--sidecar-bin` 为必需项（没有时用 `--allow-missing-sidecar` 仅做结构验证），`--visiond-bin`/`--models-dir` 为可选。外部引擎需单独安装并位于 `PATH`；`agent-sidecar` 使用独立 `MITNC-1.0` 许可证，随包附带 `licenses/`。
+
+运行入口：
+
+```bash
+./pibot                 # 启动并常驻监督器（Linux/macOS），或启动托盘监督器（Windows pibot.exe）
+./pibot status          # 查看 platformd / supervisor / pet 状态
+./pibot toggle-quick    # 快捷气泡（桌面热键/桌宠单击也走这里）
+./pibot show-full       # 完整窗口
+./pibot stop            # 优雅停止 launcher、pet、platformd 与 sidecar
+./pibot install         # 写入 XDG autostart（Linux）或 HKCU Run（Windows）
+./pibot uninstall
+```
+
+整个目录可整体复制迁移；`data/` 保存 SQLite、工作区、附件、笔记和设置，`config/` 不写本机绝对路径。升级时替换 `pibot`、`bin/`、`config/` 模板和脚本即可保留 `data/`；`SHA256SUMS` 可在解压后执行 `sha256sum -c SHA256SUMS`（或在 Windows PowerShell 中校验）。
+
+Windows 构建需在 Windows 主机上安装 Rust MSVC 工具链与 Visual Studio C++ Build Tools，并单独构建 `agent-sidecar.exe`（当前 sidecar 工程未内置到主仓库）；跨平台 CI 会对 Linux/Windows 运行单元测试和 `pibot-pack` 结构检查。Windows 真实桌面上的托盘、全局热键、输入法、桌宠透明合成与窗口定位仍需在 Windows 会话中验证；本机（Linux x86_64）已完成 Linux release 打包与解压烟测。
 
 ## 4. UI 交互
 
@@ -334,7 +386,7 @@ UI 已实测（release 构建，X11/XFCE 会话）：窗口创建与 680×460 �
 - 后台命令/命令执行默认按平台选择沙箱（`sandbox.mode=auto`：Linux 有 bwrap 时启用 `workdir` 可写、其余根文件系统只读、独立 `/tmp` 与 PID 命名空间、`network=false` 时禁用网络；macOS 优先外部适配器否则 `sandbox-exec` seatbelt profile；Windows 使用 `cmd`/PowerShell 或外部适配器；缺少原生沙箱时 `auto` 回退直跑、显式 `bwrap/seatbelt/adapter` 模式返回 `SANDBOX_FAILED`）。PTY 模式在 Linux/macOS 依赖 `script`、Windows 依赖 `winpty`/`PIBOT_PTY_WRAPPER`；`open_app`/`open_file`/桌面工具不经过命令沙箱。域名白名单作用于平台 HTTP 工具；本机仅验证 Linux 原生运行，macOS/Windows 的沙箱与适配器通过纯函数/协议桩测试验证，未在真实 macOS/Windows 主机执行隔离；daemon 退出会终止存活后台任务，异常重启后遗留任务标记为 `lost`（`background.recoverOnStart` 可自动恢复）；日志保存在 `dataDir/background/`。
 - Linux X11 工具通过 `DISPLAY` 操作当前桌面（自动测试使用独立 Xvfb）；Wayland/macOS/Windows 可配置 `PIBOT_COMPUTER_ADAPTER_CMD`（`PIBOT_COMPUTER_BACKEND=adapter`）接管 `screenshot/keys/pointer/ui_tree/ui_action/open_app/open_file/list_apps`（截图可带窗口/区域字段，`pointer_drag` 为拖拽动作），macOS/Windows 无适配器时原生支持基础截图/按键/打开文件/应用，窗口树与指针/窗口操作需适配器；`computer_status.adapters.features` 标明 `visionImages=false`（受只读 `agent-sidecar` MCP 纯文本工具结果桥限制，截图返回路径与元数据而非模型图像块）。Office PDF 读取依赖系统 `pdftotext`/`pdfinfo`，Office PDF 生成使用内置生成器；媒体生成依赖外部 HTTP/ComfyUI 端点配置；`PIBOT_*_TOKEN` 与 SecretStore 密钥仅从内存/环境读取。
 - 渠道密钥只在创建响应返回一次，DB 仅保存 SHA-256；飞书/企微/Slack/微信原生入站/出站适配通过本地 HTTP 桩测试，仍只绑定本机回环 API；远程配对与 ACP 外部 Agent 通过本地回环适配器/mock agent 验证，不暴露公网、不提供真实公网中继。
-- 测试用的 `agent-sidecar` 与本项目存在本机路径依赖：`platformd/Cargo.toml` 指向 `/home/myg133/Projects/agent_sidecar/crates/contracts`；`agent_sidecar` 源码未改动。
+- `agent-sidecar` 契约已固定 vendored 到 `vendor/agent-sidecar-contracts/`（来源 `agent_sidecar` 提交 `722f59b`，保留其 `MITNC-1.0` `LICENSE`），`platformd` 不再依赖本机绝对路径；`agent_sidecar` 源码未改动。测试/运行时仍可使用本机构建的 sidecar 二进制，便携包通过 `--sidecar-bin` 指定并随附独立许可证。
 
 ## 9. 多系统适配（Linux / macOS / Windows）
 
@@ -343,8 +395,8 @@ UI 已实测（release 构建，X11/XFCE 会话）：窗口创建与 680×460 �
 - 桌面适配器：`PIBOT_COMPUTER_ADAPTER_CMD` 或 `PIBOT_COMPUTER_BACKEND=adapter` 配置外部桌面适配器，请求/响应为 JSON；Linux X11 原生 xdotool/import/xprop 保持，Wayland 截图回退到 `grim`；macOS/Windows 原生提供基础截图、按键、打开文件与应用，窗口树/指针/窗口操作通过适配器。CUA 截图按 `PIBOT_SCREENSHOT_RETENTION_SECS`（默认 86400s）自动清理；可选 `PIBOT_VISION_DETECTOR_CMD` 接入本地 YOLO/RF-DETR/OCR 检测器，输出经 `screen_detect` 文本化给模型；输入图片可经平台附件 + `StepSpec.attachments`/`attachment_args` 传给视觉模型，但 MCP 工具结果仍只传文本图像信息（`visionImages=false`）。当前已覆盖 Linux AT-SPI 无障碍元素树与元素动作（press/setValue/focus/select/scrollTo/showMenu/menu/batch）、前台确认（允许本次/本次运行允许/本应用免确认/跳过）、隐藏窗口失败自动 handoff + 恢复后重试、单前台锁、用户活动/锁屏自动等待、暂停/继续、按运行停止与急停全部（UI/API/快捷键/脚本）、通过 `ask_user` 的人工接管（continue/skip/文本回答）；相对 PiBot CUA 仍未覆盖：模型直接视觉图像结果（sidecar MCP 桥纯文本限制，已由 `screen_detect` 本地检测器文本化缓解）、`focus/select/scrollTo/showMenu/menu` 的逐一 E2E 证实、真实 macOS/Windows 无障碍实现（需适配器）；这些能力不改变当前单机回环与 `agent_sidecar` 只读边界。
 - Linux 无障碍：`platformd` 通过 `atspi`/`zbus` 连接当前会话 D-Bus 的 `org.a11y.Bus`（自动将 `org.a11y.Status.IsEnabled` 设为 true），遍历 `org.a11y.atspi.Registry` 下目标应用的窗口元素树；无会话总线/AT-SPI bus 时 `ui_tree.treeSource` 保持 `windows` 并在 `a11yError` 说明原因，窗口列表能力不受影响。
 - 外部命令与路径：MCP stdio、技能脚本、记忆提炼、外部 Agent、浏览器候选（Chrome/Chromium/Edge 在 Linux/macOS/Windows 的常见路径）、Python/JS 运行时探测、sidecar 二进制解析（含 `.exe`）均走平台抽象；`open_file` 使用 `xdg-open`/`open`/`start`；会话工作路径限制保持一致。
-- UI/脚本：`ui/Cargo.toml` 仅在 Linux target 启用 X11 后端，macOS/Windows 使用对应 target 的 GPUI 原生后端；`hide_window` 在 Linux 下才尝试 i3 scratchpad；路径输入支持 `~` 与 Windows 绝对路径；设置面板沙箱模式包含 `seatbelt`/`adapter`。Linux 使用 `scripts/pibot-daemon.sh`、`scripts/pibot-toggle.sh`（Unix socket 快捷气泡/完整窗口控制，`--quick`/`--ctl`）与 `i3/pibot.conf`；Windows 使用 `scripts/pibot-daemon.ps1`、`scripts/pibot-toggle.ps1`（完整窗口显隐）；macOS 可使用 `scripts/pibot-toggle.sh`（快捷气泡控制）的 `open`/`System Events` 回退。
-- 限制：本机环境为 Linux x86_64，已完成 Linux 原生 release 构建及全量测试；macOS/Windows 的原生编译目标、真实桌面会话与安装脚本未在本机执行，只通过 Rust 纯函数单测、适配器协议桩测试和生成的脚本核验。
+- UI/脚本与跨平台控制：`ui/Cargo.toml` 仅在 Linux target 启用 X11 后端，macOS/Windows 使用对应 target 的 GPUI 原生后端；`hide_window` 在 Linux 下尝试 i3 scratchpad，其他平台使用 GPUI 最小化/激活恢复。launcher 控制通道在 Unix 使用用户私有 Unix socket（`$HOME/.cache/pibot-launcher.sock` / `PIBOT_LAUNCHER_SOCKET`，0600），Windows 使用每会话 named pipe（`PIBOT_LAUNCHER_SOCKET` 可覆盖管道名）；`pibot-launcher --toggle` 自行负责发送控制或按目标模式启动，宠物直接调用同目录 launcher，不再依赖 shell/PS1 脚本。Linux 开发脚本保留 `scripts/pibot-daemon.sh`、`scripts/pibot-toggle.sh` 与 `i3/pibot.conf`；Windows 开发脚本 `scripts/pibot-daemon.ps1`/`pibot-toggle.ps1` 已委托 `pibot`，正式入口为包内 `pibot.exe`（托盘、全局热键、Run 自启动）。
+- 限制：Linux x86_64 已完成原生 release 构建、完整单测、便携包 ZIP/SHA-256 校验及隔离 Xvfb 下解压烟测（监督器、platformd、sidecar、pet、快捷气泡/完整窗口/隐藏/退出、autostart、引擎探测）。Rust 纯函数/协议层已通过 `x86_64-pc-windows-gnu` `cargo check` 覆盖（platformd、supervisor、packager、launcher/pet；GPUI 资源步骤使用编译桩绕过缺失的 windres），但 Windows 原生 MSVC 链接、真实桌面托盘/全局热键、输入法、透明合成、窗口定位与 sidecar Windows 构建尚未在本机执行，需在 Windows 主机验证；CI 配置了 `ubuntu-latest` 与 `windows-latest` 的测试/构建/打包检查。
 
 ## 10. 许可证
 

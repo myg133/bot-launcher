@@ -1,5 +1,5 @@
 [workspace]
-members = ["platformd"]
+members = ["platformd", "supervisor", "packaging"]
 resolver = "2"
 
 [profile.dev]
