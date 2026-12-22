@@ -4,7 +4,7 @@
   "callbackUrl": "http://127.0.0.1:9300/internal/callbacks",
   "sidecar": {
     "url": "http://127.0.0.1:9100",
-    "delivery": "callback",
+    "delivery": "sse",
     "spawn": true,
     "binary": "/home/myg133/Projects/agent_sidecar/target/release/agent-sidecar",
     "configPath": "sidecar.json",

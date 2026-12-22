@@ -9,7 +9,166 @@ fn tool_event_color(status: &str) -> u32 {
     }
 }
 
-pub(crate) fn tool_call_block(event: &model::RunEventView) -> Div {
+impl Launcher {
+    pub(crate) fn toggle_tool_detail(&mut self, key: String, cx: &mut Context<Self>) {
+        if !self.tool_expanded.remove(&key) {
+            self.tool_expanded.insert(key);
+        }
+        cx.notify();
+    }
+}
+
+fn tool_detail_section(title: &str, text: &str) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .w_full()
+        .child(
+            div()
+                .text_size(dp(10.))
+                .text_color(rgb(MUTED))
+                .child(title.to_string()),
+        )
+        .child(
+            div()
+                .w_full()
+                .px_2()
+                .py_2()
+                .rounded(dp(4.))
+                .bg(rgb(0x0d1219))
+                .border_1()
+                .border_color(rgb(BORDER))
+                .child(
+                    div()
+                        .font_family(FONT_MONO)
+                        .text_size(dp(11.))
+                        .line_height(dp(16.))
+                        .whitespace_normal()
+                        .text_color(rgb(0xc8d1de))
+                        .child(text.to_string()),
+                ),
+        )
+}
+
+fn pretty_json(value: &Value) -> String {
+    serde_json::to_string_pretty(value).unwrap_or_else(|_| value.to_string())
+}
+
+fn tool_detail_panel(event: &model::RunEventView) -> Div {
+    let mut panel = div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .w_full()
+        .px_3()
+        .py_2()
+        .rounded(dp(6.))
+        .bg(rgb(0x10161f))
+        .border_1()
+        .border_color(rgb(BORDER));
+    let mut has_detail = false;
+    if let Some(args) = event.args.as_ref().filter(|value| !value.is_null()) {
+        has_detail = true;
+        if let Some(command) = args.get("command").and_then(Value::as_str) {
+            panel = panel.child(tool_detail_section("执行命令", command));
+        }
+        panel = panel.child(tool_detail_section(
+            if args.get("command").is_some() {
+                "完整参数"
+            } else {
+                "调用参数"
+            },
+            &pretty_json(args),
+        ));
+    }
+    if let Some(result) = event.result.as_ref().filter(|value| !value.is_null()) {
+        has_detail = true;
+        let text = if let Some(obj) = result.as_object() {
+            let stdout = obj.get("stdout").and_then(Value::as_str).unwrap_or("");
+            let stderr = obj.get("stderr").and_then(Value::as_str).unwrap_or("");
+            if !stdout.is_empty() || !stderr.is_empty() || obj.contains_key("exitCode") {
+                let mut out = String::new();
+                if !stdout.is_empty() {
+                    out.push_str(stdout);
+                    if !out.ends_with('\n') {
+                        out.push('\n');
+                    }
+                }
+                if !stderr.is_empty() {
+                    if !out.is_empty() {
+                        out.push_str("\n[stderr]\n");
+                    }
+                    out.push_str(stderr);
+                    if !out.ends_with('\n') {
+                        out.push('\n');
+                    }
+                }
+                if let Some(code) = obj.get("exitCode") {
+                    out.push_str(&format!("[exitCode] {code}"));
+                }
+                if obj.get("timedOut").and_then(Value::as_bool) == Some(true) {
+                    out.push_str(" [timedOut]");
+                }
+                out
+            } else {
+                pretty_json(result)
+            }
+        } else {
+            pretty_json(result)
+        };
+        panel = panel.child(tool_detail_section("执行结果", &text));
+    }
+    if let Some(error) = event.error.as_ref().filter(|value| !value.is_null()) {
+        has_detail = true;
+        panel = panel.child(tool_detail_section("错误", &pretty_json(error)));
+    }
+    if !has_detail {
+        panel = panel.child(
+            div()
+                .text_size(dp(11.))
+                .text_color(rgb(MUTED))
+                .child("该工具调用没有返回详情"),
+        );
+    }
+    panel
+}
+
+fn attach_double_click_detail(
+    element: Div,
+    event: &model::RunEventView,
+    key: String,
+    expanded: bool,
+    cx: &mut Context<Launcher>,
+) -> Div {
+    let click_key = key.clone();
+    let row = element
+        .id(format!("tool-row-{key}"))
+        .cursor_pointer()
+        .on_click(cx.listener(move |this, click: &ClickEvent, _, cx| {
+            if click.click_count() >= 2 {
+                this.toggle_tool_detail(click_key.clone(), cx);
+            }
+        }));
+    if expanded {
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .w_full()
+            .child(row)
+            .child(tool_detail_panel(event))
+    } else {
+        div().w_full().child(row)
+    }
+}
+
+pub(crate) fn tool_call_block(
+    event: &model::RunEventView,
+    key: String,
+    expanded: bool,
+    cx: &mut Context<Launcher>,
+) -> Div {
     let color = tool_event_color(&event.status);
     let status = model::run_event_status_label(&event.status);
     let title = format!(
@@ -50,15 +209,27 @@ pub(crate) fn tool_call_block(event: &model::RunEventView) -> Div {
                         .text_xs()
                         .text_color(rgb(color))
                         .child(status),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .text_xs()
+                        .text_color(rgb(MUTED))
+                        .child(if expanded { "▾" } else { "▸" }),
                 ),
         );
     if let Some(args) = event.args.as_ref() {
+        let preview = if let Some(command) = args.get("command").and_then(Value::as_str) {
+            format!("命令: {}", short_text(&one_line(command), 220))
+        } else {
+            format!("参数: {}", trace_value_preview(args))
+        };
         block = block.child(
             div()
                 .whitespace_normal()
                 .text_xs()
                 .text_color(rgb(0xb8c4d6))
-                .child(format!("参数: {}", trace_value_preview(args))),
+                .child(preview),
         );
     }
     if let Some(result) = event.result.as_ref() {
@@ -82,7 +253,7 @@ pub(crate) fn tool_call_block(event: &model::RunEventView) -> Div {
                 )),
         );
     }
-    block
+    attach_double_click_detail(block, event, key, expanded, cx)
 }
 
 pub(crate) fn compact_tool_detail(event: &model::RunEventView) -> (String, bool) {
@@ -94,6 +265,14 @@ pub(crate) fn compact_tool_detail(event: &model::RunEventView) -> (String, bool)
             ),
             true,
         );
+    }
+    if let Some(command) = event
+        .args
+        .as_ref()
+        .and_then(|args| args.get("command"))
+        .and_then(Value::as_str)
+    {
+        return (short_text(&one_line(command), 96), false);
     }
     if let Some(result) = event.result.as_ref().filter(|value| !value.is_null()) {
         return (
@@ -107,7 +286,12 @@ pub(crate) fn compact_tool_detail(event: &model::RunEventView) -> (String, bool)
     (String::new(), false)
 }
 
-pub(crate) fn compact_tool_call_block(event: &model::RunEventView) -> Div {
+pub(crate) fn compact_tool_call_block(
+    event: &model::RunEventView,
+    key: String,
+    expanded: bool,
+    cx: &mut Context<Launcher>,
+) -> Div {
     let color = tool_event_color(&event.status);
     let status = model::run_event_status_label(&event.status);
     let tool = event.tool_name.as_deref().unwrap_or("未知工具");
@@ -157,7 +341,14 @@ pub(crate) fn compact_tool_call_block(event: &model::RunEventView) -> Div {
                 .child(detail),
         );
     }
-    row
+    row = row.child(
+        div()
+            .flex_none()
+            .text_size(dp(10.))
+            .text_color(rgb(MUTED))
+            .child(if expanded { "▾" } else { "▸" }),
+    );
+    attach_double_click_detail(row, event, key, expanded, cx)
 }
 
 pub(crate) fn quick_status(snapshot: &Snapshot) -> (u32, String) {

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # 本地 platformd + 真实 agent-sidecar + fake_agent 的端到端冒烟。
-# 场景：normal / settings / tool / missing / schema / cancel / mcp / sse / sse_cancel / attachments
+# 场景：normal / settings / tool / missing / schema / cancel / mcp / sse / sse_cancel / sse_long / attachments
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SIDECAR_DIR="${AGENT_SIDECAR_DIR:-/home/myg133/Projects/agent_sidecar}"
 SIDECAR_BIN="$SIDECAR_DIR/target/release/agent-sidecar"
@@ -62,6 +62,16 @@ case "$SCENARIO" in
         | del(.platform.callback_url)' \
       "$TMP/sidecar.json" > "$TMP/sidecar.tmp" && mv "$TMP/sidecar.tmp" "$TMP/sidecar.json"
     ;;
+  sse_long)
+    jq '.engines.fake.command = (.engines.fake.command | .[0:(length - 2)])
+        + ["--tool-call", "run_command",
+           "--tool-args", "{\"command\":\"sleep 12; echo long-tool-done\",\"timeout_seconds\":30}",
+           "--tool-loop"]
+        | .engines.fake.tool_bridge = "stdin"
+        | .platform.delivery = "sse"
+        | del(.platform.callback_url)' \
+      "$TMP/sidecar.json" > "$TMP/sidecar.tmp" && mv "$TMP/sidecar.tmp" "$TMP/sidecar.json"
+    ;;
   sse_cancel)
     jq '.engines.fake.command = .engines.fake.command[0:2]
         + ["--mode", "hang", "--format", "pi"]
@@ -98,9 +108,14 @@ jq --arg listen "127.0.0.1:${PLATFORM_PORT}" \
   | .sidecar.spawn = true
 ' "$ROOT/e2e/platform-normal.json" > "$TMP/platform.json"
 
-if [ "$SCENARIO" = sse ] || [ "$SCENARIO" = sse_cancel ]; then
+if [ "$SCENARIO" = sse ] || [ "$SCENARIO" = sse_cancel ] || [ "$SCENARIO" = sse_long ]; then
   jq '.sidecar.delivery = "sse"' "$TMP/platform.json" > "$TMP/platform.tmp" \
     && mv "$TMP/platform.tmp" "$TMP/platform.json"
+fi
+if [ "$SCENARIO" = sse_long ]; then
+  jq '.defaults.policy.allowedTools += ["run_command"]
+      | .defaults.policy.autoApproveTools += ["run_command"]' \
+    "$TMP/platform.json" > "$TMP/platform.tmp" && mv "$TMP/platform.tmp" "$TMP/platform.json"
 fi
 
 cd "$ROOT"
@@ -202,6 +217,11 @@ case "$SCENARIO" in
   sse)
     [ "$status" = completed ]
     jq -e '.run.output.toolResult.ok == true' <<<"$view" >/dev/null
+    ;;
+  sse_long)
+    [ "$status" = completed ]
+    jq -e '.run.output.toolResult.ok == true
+        and (.run.output.toolResult.stdout | contains("long-tool-done"))' <<<"$view" >/dev/null
     ;;
   sse_cancel)
     [ "$status" = cancelled ]

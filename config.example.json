@@ -5,7 +5,7 @@
   "apiToken": null,
   "sidecar": {
     "url": "http://127.0.0.1:9100",
-    "delivery": "callback",
+    "delivery": "sse",
     "spawn": false
   },
   "sandbox": {

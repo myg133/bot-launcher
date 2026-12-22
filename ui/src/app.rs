@@ -169,6 +169,7 @@ impl Launcher {
             action_error: None,
             pending_send: None,
             thinking_expanded: HashMap::new(),
+            tool_expanded: HashSet::new(),
             messages_scroll: gpui::ScrollHandle::new(),
             scroll_key: String::new(),
             pending_resize: None,

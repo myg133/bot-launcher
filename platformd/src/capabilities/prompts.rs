@@ -75,6 +75,14 @@ pub async fn build_prompt(
             sections.push(bot.system_prompt.clone());
         }
     }
+    sections.push(
+        "## 执行原则\n\
+         - 以用户本轮明确指定的目标、路径和范围为准；用户说明目标不在当前工作目录时，直接操作用户指定的位置，不要先探索当前项目、当前工作目录或无关目录。\n\
+         - 先做最小必要的检查，再执行任务；避免无目的的全盘 find/grep、遍历无关目录或重复验证。\n\
+         - 只调用完成任务所需的最少工具；命令应简洁、直接针对目标，避免冗长的探索链。\n\
+         - 涉及修改、删除或长耗时操作时，按策略请求批准；长耗时任务优先说明预期耗时或使用后台命令。"
+            .to_string(),
+    );
     if let Some(group) = &group {
         let mut roster = Vec::new();
         for member_id in &group.member_ids {
@@ -91,7 +99,7 @@ pub async fn build_prompt(
         ));
     }
     sections.push(format!(
-        "## 当前会话\n- 标题: {}\n- 类型: {}\n- 工作目录: {}",
+        "## 当前会话\n- 标题: {}\n- 类型: {}\n- 默认工作目录（用户明确指定其他路径时以用户指定路径为准）: {}",
         session.title,
         session.kind,
         workdir.display()

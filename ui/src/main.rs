@@ -124,6 +124,7 @@ struct Launcher {
     action_error: Option<String>,
     pending_send: Option<String>,
     thinking_expanded: HashMap<String, bool>,
+    tool_expanded: HashSet<String>,
     messages_scroll: gpui::ScrollHandle,
     scroll_key: String,
     pending_resize: Option<(f32, f32)>,
@@ -1251,6 +1252,16 @@ mod tests {
             compact_tool_detail(&completed),
             ("12:30".to_string(), false)
         );
+        let command = model::RunEventView {
+            status: "completed".into(),
+            tool_name: Some("run_command".into()),
+            args: Some(json!({"command": "ls -la /home/myg133/Applications"})),
+            result: Some(json!({"stdout": "GitHalo", "exitCode": 0})),
+            ..Default::default()
+        };
+        let (detail, is_error) = compact_tool_detail(&command);
+        assert!(!is_error);
+        assert!(detail.starts_with("ls -la /home/myg133/Applications"));
     }
 
     #[test]

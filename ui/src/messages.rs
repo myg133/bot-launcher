@@ -158,11 +158,13 @@ impl Launcher {
                             cx,
                         ));
                     }
-                    for event in tool_events {
+                    for (event_index, event) in tool_events.into_iter().enumerate() {
+                        let event_key = format!("msg:{}:tool:{event_index}", message.id);
+                        let expanded = self.tool_expanded.contains(&event_key);
                         column = column.child(if recent_only {
-                            compact_tool_call_block(event)
+                            compact_tool_call_block(event, event_key, expanded, cx)
                         } else {
-                            tool_call_block(event)
+                            tool_call_block(event, event_key, expanded, cx)
                         });
                     }
                     column = column.child(
@@ -238,11 +240,13 @@ impl Launcher {
                             cx,
                         ));
                     }
-                    for event in tool_events {
+                    for (event_index, event) in tool_events.into_iter().enumerate() {
+                        let event_key = format!("msg:{}:tool:{event_index}", message.id);
+                        let expanded = self.tool_expanded.contains(&event_key);
                         column = column.child(if recent_only {
-                            compact_tool_call_block(event)
+                            compact_tool_call_block(event, event_key, expanded, cx)
                         } else {
-                            tool_call_block(event)
+                            tool_call_block(event, event_key, expanded, cx)
                         });
                     }
                     column = column.child(bubble);
@@ -287,11 +291,13 @@ impl Launcher {
                                 cx,
                             ));
                         }
-                        for event in tool_events {
+                        for (event_index, event) in tool_events.into_iter().enumerate() {
+                            let event_key = format!("{}:tool:{event_index}", run.run_id);
+                            let expanded = self.tool_expanded.contains(&event_key);
                             column = column.child(if recent_only {
-                                compact_tool_call_block(event)
+                                compact_tool_call_block(event, event_key, expanded, cx)
                             } else {
-                                tool_call_block(event)
+                                tool_call_block(event, event_key, expanded, cx)
                             });
                         }
                         if let Some(text) = answer {

@@ -577,14 +577,21 @@ async fn sse_process_event(state: &AppState, run_id: &str, event: &Value) {
             }
         }
         KIND_TOOL_CALL => {
-            let body = match handle_tool_call_traced(state, event, callback_id).await {
-                Ok(value) => value,
-                Err(error) => sse_tool_error_body(event, callback_id, &error),
-            };
-            let url = format!("{base}/v1/runs/{run_id}/tool-result");
-            if let Err(error) = sse_post_json(state, &url, &body).await {
-                eprintln!("SSE tool-result 回执失败: {error}");
-            }
+            let state = state.clone();
+            let run_id = run_id.to_string();
+            let event = event.clone();
+            let callback_id = callback_id.map(str::to_string);
+            tokio::spawn(async move {
+                let body = match handle_tool_call_traced(&state, &event, callback_id.as_deref()).await {
+                    Ok(value) => value,
+                    Err(error) => sse_tool_error_body(&event, callback_id.as_deref(), &error),
+                };
+                let base = state.inner.cfg.sidecar.url.trim_end_matches('/');
+                let url = format!("{base}/v1/runs/{run_id}/tool-result");
+                if let Err(error) = sse_post_json(&state, &url, &body).await {
+                    eprintln!("SSE tool-result 回执失败: {error}");
+                }
+            });
         }
         KIND_STEP_COMPLETED => {
             let body = match handle_step_completed(state, event, callback_id).await {
