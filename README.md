@@ -127,8 +127,11 @@ flowchart LR
   "sidecar": { "url": "http://127.0.0.1:9100", "delivery": "callback", "spawn": false },
   "sandbox": { "mode": "auto", "network": false, "allowedDomains": [] },
   "background": { "recoverOnStart": false, "maxRecover": 10 },
+  "retention": { "cleanupIntervalSeconds": 21600, "callbacksDays": 7,
+                 "auditDays": 90, "runEventsDays": 30,
+                 "backgroundTasksDays": 30 },
   "defaults": {
-    "runtime": { "engine": "fake", "budgetSeconds": 180,
+    "runtime": { "engine": "pi", "budgetSeconds": 180,
                  "heartbeatIntervalSeconds": 5, "leaseSeconds": 30,
                  "providerId": null, "maxCostMicros": null,
                  "inputPriceMicrosPer1k": 0, "outputPriceMicrosPer1k": 0 },
@@ -141,6 +144,7 @@ flowchart LR
 ```
 
 - `dataDir`、`sidecar.binary`、`sidecar.configPath`、`sidecar.workRoot` 的相对路径相对于配置文件所在目录解析。
+- `retention` 控制数据保留策略（默认：每 6 小时检查一次，`callbacks` 保留 7 天、`audit_log` 保留 90 天、终态 run 的 `run_events` 保留 30 天、终态 `background_tasks` 与任务日志保留 30 天）；启动时执行一次并后台周期执行，过期 `folder_locks` 同步清理，结束后执行 SQLite WAL checkpoint。任一 `*Days` 设为 `0` 可关闭对应类别；`POST /api/maintenance/cleanup` 可手动触发并返回清理统计。
 - 让 platformd 自动拉起 sidecar 的示例：
 
 ```json
@@ -216,7 +220,9 @@ PiBot-<version>-<platform>-<arch>/
 ├─ data/ logs/ models/
 ├─ licenses/{AGPLNC-1.0-LICENSE,sidecar-MITNC-1.0.txt}
 ├─ scripts/pi-mcp-bridge-filter.sh   # 非 Windows
-├─ README.txt  VERSION  SHA256SUMS
+├─ scripts/verify-package.sh         # 非 Windows 包验证脚本
+├─ scripts/{pibot-daemon,pibot-toggle,verify-package,verify-windows}.ps1  # Windows
+├─ BUILD-INFO.txt  README.txt  VERSION  SHA256SUMS
 ```
 
 `config/config.json` 使用 `dataDir: "../data"`、`sidecar.binary: "../bin/agent-sidecar"`、`configPath: "sidecar.json"`、`workRoot: "../data/sidecar-work"`，全部相对包根解析；`sidecar.json` 在非 Windows 下使用相对 `scripts/pi-mcp-bridge-filter.sh`，Windows 下启用 `discover_engines: true` 自动发现外部 CLI。核心包不包含外部引擎（`pi`/`omp`/`mcode`）、模型权重和 `visiond`；`--sidecar-bin` 为必需项（没有时用 `--allow-missing-sidecar` 仅做结构验证），`--visiond-bin`/`--models-dir` 为可选。外部引擎需单独安装并位于 `PATH`；`agent-sidecar` 使用独立 `MITNC-1.0` 许可证，随包附带 `licenses/`。
@@ -226,6 +232,7 @@ PiBot-<version>-<platform>-<arch>/
 ```bash
 ./pibot                 # 启动并常驻监督器（Linux/macOS），或启动托盘监督器（Windows pibot.exe）
 ./pibot status          # 查看 platformd / supervisor / pet 状态
+./pibot doctor          # 检查配置、二进制、目录、进程、日志与保留策略；--json 可机读
 ./pibot toggle-quick    # 快捷气泡（桌面热键/桌宠单击也走这里）
 ./pibot show-full       # 完整窗口
 ./pibot stop            # 优雅停止 launcher、pet、platformd 与 sidecar
@@ -233,9 +240,9 @@ PiBot-<version>-<platform>-<arch>/
 ./pibot uninstall
 ```
 
-整个目录可整体复制迁移；`data/` 保存 SQLite、工作区、附件、笔记和设置，`config/` 不写本机绝对路径。升级时替换 `pibot`、`bin/`、`config/` 模板和脚本即可保留 `data/`；`SHA256SUMS` 可在解压后执行 `sha256sum -c SHA256SUMS`（或在 Windows PowerShell 中校验）。
+整个目录可整体复制迁移；`data/` 保存 SQLite、工作区、附件、笔记和设置，`config/` 不写本机绝对路径。升级时替换 `pibot`、`bin/`、`config/` 模板和脚本即可保留 `data/`；`SHA256SUMS` 可在解压后执行 `sha256sum -c SHA256SUMS`（或在 Windows PowerShell 中校验）。包内自带验证脚本：Linux 使用 `./scripts/verify-package.sh --root .`，Windows 使用 `powershell -ExecutionPolicy Bypass -File scripts\verify-package.ps1`（先在 Windows 主机生成含 `agent-sidecar.exe` 的正式包）；`scripts\verify-windows.ps1 -Exercise` 可启动/健康检查/切换/停止便携包，并输出托盘、快捷键、输入法、透明桌宠的人工核对清单。运行日志写入 `logs/`，默认单文件 5 MiB、保留 3 个轮转备份（`PIBOT_LOG_MAX_BYTES` 可覆盖）。
 
-Windows 构建需在 Windows 主机上安装 Rust MSVC 工具链与 Visual Studio C++ Build Tools，并单独构建 `agent-sidecar.exe`（当前 sidecar 工程未内置到主仓库）；跨平台 CI 会对 Linux/Windows 运行单元测试和 `pibot-pack` 结构检查。Windows 真实桌面上的托盘、全局热键、输入法、桌宠透明合成与窗口定位仍需在 Windows 会话中验证；本机（Linux x86_64）已完成 Linux release 打包与解压烟测。
+Windows 构建需在 Windows 主机上安装 Rust MSVC 工具链与 Visual Studio C++ Build Tools，并单独构建 `agent-sidecar.exe`（当前 sidecar 工程未内置到主仓库）；跨平台 CI 会对 Linux/Windows 运行单元测试、`pibot-pack` 打包并通过对应平台的 `verify-package` 校验包结构、SHA-256 与 `pibot --version`。Windows 真实桌面上的托盘、全局热键、输入法、桌宠透明合成与窗口定位仍需在 Windows 会话中运行 `scripts\verify-windows.ps1 -Exercise` 并人工核对；本机（Linux x86_64）已完成 Linux release 打包与解压烟测。
 
 XFCE 集成：`pibot` 在 XFCE 会话启动/安装时自动把 `defaults.ui.hotkey`（默认 `$mod+Shift+p`）写入 `xfce4-keyboard-shortcuts` 自定义快捷键（命令指向当前 `pibot` 可执行文件与配置文件；`uninstall` 仅移除匹配项），并在 `xfwm4 /general/use_compositing` 关闭时启用合成器以消除桌宠黑底；`pibot-pet` 启动时也执行合成器检查，并在 XFCE 的 `placement_mode=center` 下用 `xdotool` 将自身窗口移至默认右下角/自定义位置并设置 `ABOVE`、`STICKY`、`SKIP_TASKBAR`、`SKIP_PAGER`。Linux 下需要 `xdotool` 与 `xfconf-query`（XFCE 自带）。
 
@@ -324,7 +331,7 @@ python3 e2e/test_platformd.py
 - 本地回环远程配对/命令、ACP 服务端与外部 mock agent、聊天搜索/导出/导入/脱敏日志、远程 MCP 与沙箱 stdio MCP；
 - 回环强制校验、`apiToken` 管理鉴权、计算机本地 stub 适配器（`PIBOT_COMPUTER_BACKEND`）、`background.recoverOnStart` 启动自动恢复、多系统沙箱/PTY/桌面适配器协议（`PIBOT_SANDBOX_ADAPTER_CMD`、`PIBOT_COMPUTER_ADAPTER_CMD`、seatbelt/cmd/PowerShell、Wayland `grim`）。
 
-当前测试数：`test_platformd.py` **60/60 OK**（覆盖 sidecar v2.1 引擎能力代理/刷新与 profile 能力字段、`agentSessionId` 绑定、token 透传、视觉检测器管线、持久 worker 复用/崩溃恢复/空闲退出、真实 Rust ONNX `pibot-visiond`+YOLOv8n 桌面检测（Xvfb 显示 `bus.jpg`，断言检出 `bus`/`person`、worker 复用、pointer 点击与元数据）、YOLO11n/RF-DETR nano int8/OmniParser icon_detect/PP-OCRv4/组合 worker 实测、OmniParser 作为 aux 与 YOLO+OCR 合并输出、模型目录/安装/开关自动下载（勾选新模型不自动下载）与自动 detector 配置，截图过期保留清理与 engine-raw pi usage 回填；`cargo test` 后端 16 项、`visiond` 2 项、UI 20+8 项）（含跨 OS 沙箱/PTY/桌面适配器协议场景、会话删除/执行过程/思考流场景，以及 X11 CUA 窗口/区域截图与新鲜度、拖拽/组合键、list_apps、应用规则、步骤脱敏、运行停止、AT-SPI 元素树/setValue/batch/密码框拒绝、前台审批 `foreground:<tool>` 非阻塞回调/once/session 作用域/拒绝/自动续跑与 allow_run、暂停阻塞与继续、暂停中停止、急停全部、用户活动等待与单前台锁、ask_user 选项/自由文本/人工接管 continue/skip、隐藏窗口自动 handoff continue 重试/skip/stop 取消场景；Xvfb 缺失时 X11 项自动跳过；沙箱断言在 bwrap 可用时启用；浏览器项需要 Chromium；Office PDF 项需要 poppler；JS 运行时项需要 node/bun/deno）；`cargo test --offline` **16/16 OK**；UI 单测 **20+8 项 OK**（launcher 20 + pet 8）。
+当前测试数：`test_platformd.py` **62/62 OK**（新增会话工作区 `workdir`/`workLocations` 权限与保留策略清理验证；覆盖 sidecar v2.1 引擎能力代理/刷新与 profile 能力字段、`agentSessionId` 绑定、token 透传、视觉检测器管线、持久 worker 复用/崩溃恢复/空闲退出、真实 Rust ONNX `pibot-visiond`+YOLOv8n 桌面检测（Xvfb 显示 `bus.jpg`，断言检出 `bus`/`person`、worker 复用、pointer 点击与元数据）、YOLO11n/RF-DETR nano int8/OmniParser icon_detect/PP-OCRv4/组合 worker 实测、OmniParser 作为 aux 与 YOLO+OCR 合并输出、模型目录/安装/开关自动下载（勾选新模型不自动下载）与自动 detector 配置，截图过期保留清理与 engine-raw pi usage 回填；`cargo test` 后端 17 项、supervisor 3 项、`visiond` 2 项、UI 23+8 项）（含跨 OS 沙箱/PTY/桌面适配器协议场景、会话删除/执行过程/思考流场景，以及 X11 CUA 窗口/区域截图与新鲜度、拖拽/组合键、list_apps、应用规则、步骤脱敏、运行停止、AT-SPI 元素树/setValue/batch/密码框拒绝、前台审批 `foreground:<tool>` 非阻塞回调/once/session 作用域/拒绝/自动续跑与 allow_run、暂停阻塞与继续、暂停中停止、急停全部、用户活动等待与单前台锁、ask_user 选项/自由文本/人工接管 continue/skip、隐藏窗口自动 handoff continue 重试/skip/stop 取消场景；Xvfb 缺失时 X11 项自动跳过；沙箱断言在 bwrap 可用时启用；浏览器项需要 Chromium；Office PDF 项需要 poppler；JS 运行时项需要 node/bun/deno）；`cargo test --offline --workspace` **22 项通过**（contracts 2 + supervisor 3 + platformd 17）；UI 单测 **23+8 项 OK**（launcher 23 + pet 8）。
 
 `cargo check --offline`、`cargo build --release --offline`、`cargo check --manifest-path ui/Cargo.toml --offline` 均通过；`visiond` 已用真实模型验证：YOLOv8n（`bus`+`person`、Xvfb 桌面 1024×768 检出 `bus`/`person` 并走 platformd pointer）、YOLO11n（`bus` 0.939 + `person`×3）、RF-DETR nano int8（`bus` 0.944 + `person`×4）、OmniParser icon_detect（合成 UI 图检出 4 个 `icon`）、PP-OCRv4（英文合成界面 `SaveFileEdit`/`Open Settings Cancel` 与中文合成图 `保存取消设置`）、YOLO11n+OCR 合并模式；模型管理 API 已验证本地 HTTP 下载/SHA-256 校验/安装、开关开启自动安装 ppocrv4、自动生成 `yolo11n+ppocrv4` worker 命令并完成真实 `screen_detect`、关闭开关回收 worker；真实 sidecar E2E 场景 `normal`/`settings`/`tool`/`missing`/`schema`/`cancel`/`mcp`/`sse`/`sse_cancel`/`attachments` 全部 PASS。OmniParser icon_caption（1.03GiB+）及 grounding VLM 超过 500MiB 阈值暂未接入（见 2.1 模型说明）。
 
@@ -381,6 +388,8 @@ UI 已实测（release 构建，X11/XFCE 会话）：窗口创建与 680×460 �
 ## 8. 安全与已知边界
 
 - 配置加载强制 `listen` 为回环地址（`127.0.0.1`/`localhost`/`::1`）；管理 API 可选 `apiToken`（未配置时依赖回环信任）；`callbackToken` 与 `sidecar.token` 可选，单机场景下依赖回环信任。
+- 会话工作区 UI：完整窗口输入区底部「工作区」按钮或左侧会话右键「工作目录与工作位置…」打开工作区编辑页：设置/恢复会话主工作目录（留空恢复默认），添加/移除附加工作位置并设置只读；后端 `GET /api/sessions/{id}` 返回 `workLocations`，保存后文件工具立即按新边界生效。运行中会话修改工作目录不终止已有 run，下一次工具调用按新路径边界解析。
+- 数据与日志保留：`retention` 定期清理过期 callbacks/audit_log/终态 run_events/终态后台任务及日志/过期 folder_lock 并做 WAL checkpoint；监督器对 `logs/` 下单文件日志按容量轮转（默认 5 MiB × 3 份备份）。`pibot doctor [--json]` 输出配置、二进制、目录可写性、sidecar 路径、健康状态、进程、日志与保留策略的脱敏诊断。
 - 模型 token/secret 不落盘、不写日志；SecretStore 仅内存保存，provider `tokenEnv` 可读取环境变量；外部 `agent-sidecar`/引擎自身日志与行为不在本项目控制内。
 - 平台支持 `workflow` 多步编排（`next`/`retry`），无 workflow 时保持单步 chat；`stepAction` 契约与回调幂等/终态保护保持兼容。
 - 浏览器、桌面、Office 写操作、媒体生成、后台命令、记忆/待办/提案写入等变更类工具需进入 `allowedTools` 且位于 `autoApproveTools`（或由安全等级自动生成 / 显式 Bot·群类别或工具 `permissionOverrides` 覆盖 / 审批卡批准后重试）；危险命令即使自动批准也强制审批；`settings_update` 敏感字段每次需要 fresh once 审批；公开/私网 URL 受 `sandbox.allowedDomains` 白名单和工具审批约束；无头 Chromium 可访问本机/内网 HTTP URL，仅建议在受控环境启用。pi 包装脚本隔离用户扩展/项目扩展/其他 MCP/上下文文件后，平台是 pi 唯一工具来源；未隔离时 `--no-builtin-tools` 仍会保留 extension/custom tools，这是旧配置权限看似未生效的根因。
@@ -400,7 +409,7 @@ UI 已实测（release 构建，X11/XFCE 会话）：窗口创建与 680×460 �
 - 外部命令与路径：MCP stdio、技能脚本、记忆提炼、外部 Agent、浏览器候选（Chrome/Chromium/Edge 在 Linux/macOS/Windows 的常见路径）、Python/JS 运行时探测、sidecar 二进制解析（含 `.exe`）均走平台抽象；`open_file` 使用 `xdg-open`/`open`/`start`；会话工作路径限制保持一致。
 - UI/脚本与跨平台控制：`ui/Cargo.toml` 仅在 Linux target 启用 X11 后端，macOS/Windows 使用对应 target 的 GPUI 原生后端；`hide_window` 在 Linux 下尝试 i3 scratchpad，其他平台使用 GPUI 最小化/激活恢复。launcher 控制通道在 Unix 使用用户私有 Unix socket（`$HOME/.cache/pibot-launcher.sock` / `PIBOT_LAUNCHER_SOCKET`，0600），Windows 使用每会话 named pipe（`PIBOT_LAUNCHER_SOCKET` 可覆盖管道名）；`pibot-launcher --toggle` 自行负责发送控制或按目标模式启动，宠物直接调用同目录 launcher，不再依赖 shell/PS1 脚本。Linux 开发脚本保留 `scripts/pibot-daemon.sh`、`scripts/pibot-toggle.sh` 与 `i3/pibot.conf`；Windows 开发脚本 `scripts/pibot-daemon.ps1`/`pibot-toggle.ps1` 已委托 `pibot`，正式入口为包内 `pibot.exe`（托盘、全局热键、Run 自启动）。
 - XFCE：`pibot` 检测到 XFCE 会话时自动写入 `xfce4-keyboard-shortcuts /commands/custom/<Super><Shift>p`（从 `ui.hotkey` 解析，命令绑定当前 `pibot` 与 `--config` 路径；`pibot uninstall` 仅删除匹配本程序的项），并在 `xfwm4 /general/use_compositing=false` 时切换为 `true`；桌宠自身启动也检查并启用合成器。XFCE 默认 `placement_mode=center` 会忽略应用初始坐标，桌宠窗口在映射后用 `xdotool` 设置 `ABOVE/STICKY/SKIP_TASKBAR/SKIP_PAGER` 并移动到默认/自定义位置；UI 无边框透明窗口现在在 XFCE 无黑底。
-- 限制：Linux x86_64 已完成原生 release 构建、完整单测、便携包 ZIP/SHA-256 校验及隔离 Xvfb 下解压烟测（监督器、platformd、sidecar、pet、快捷气泡/完整窗口/隐藏/退出、autostart、引擎探测）。Rust 纯函数/协议层已通过 `x86_64-pc-windows-gnu` `cargo check` 覆盖（platformd、supervisor、packager、launcher/pet；GPUI 资源步骤使用编译桩绕过缺失的 windres），但 Windows 原生 MSVC 链接、真实桌面托盘/全局热键、输入法、透明合成、窗口定位与 sidecar Windows 构建尚未在本机执行，需在 Windows 主机验证；CI 配置了 `ubuntu-latest` 与 `windows-latest` 的测试/构建/打包检查。
+- 限制：Linux x86_64 已完成原生 release 构建、完整单测、便携包 ZIP/SHA-256 校验及隔离 Xvfb 下解压烟测（监督器、platformd、sidecar、pet、快捷气泡/完整窗口/隐藏/退出、autostart、引擎探测）。Rust 纯函数/协议层已通过 `x86_64-pc-windows-gnu` `cargo check` 覆盖（platformd、supervisor、packager、launcher/pet；GPUI 资源步骤使用编译桩绕过缺失的 windres），但 Windows 原生 MSVC 链接、真实桌面托盘/全局热键、输入法、透明合成、窗口定位与 sidecar Windows 构建尚未在本机执行，需在 Windows 主机运行 `scripts\verify-windows.ps1 -Exercise` 并人工验证；CI 配置了 `ubuntu-latest` 与 `windows-latest` 的测试/构建/打包/包校验检查。
 
 ## 10. 许可证
 

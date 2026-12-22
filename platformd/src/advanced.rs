@@ -85,3 +85,4 @@ pub(crate) use tasks::session_task_values;
 pub use tool_defs::build_tools;
 pub use tool_exec::execute_tool;
 pub use work_locations::{check_folder_lock, work_location_roots};
+pub(crate) use work_locations::session_work_locations;

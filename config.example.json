@@ -17,6 +17,13 @@
     "recoverOnStart": false,
     "maxRecover": 10
   },
+  "retention": {
+    "cleanupIntervalSeconds": 21600,
+    "callbacksDays": 7,
+    "auditDays": 90,
+    "runEventsDays": 30,
+    "backgroundTasksDays": 30
+  },
   "defaults": {
     "runtime": {
       "engine": "pi",

@@ -61,9 +61,24 @@ impl Launcher {
             )
             .child(
                 div()
-                    .text_xs()
-                    .text_color(rgb(MUTED))
-                    .child("Enter 换行 · Ctrl+Enter 发送 · Esc 收起窗口"),
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .w_full()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(MUTED))
+                            .child("Enter 换行 · Ctrl+Enter 发送 · Esc 收起窗口"),
+                    )
+                    .child(action_button(
+                        "workspace-open-btn",
+                        "工作区",
+                        ButtonKind::Ghost,
+                        cx.listener(Self::on_workspace_open),
+                    )),
             )
     }
 }

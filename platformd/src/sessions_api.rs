@@ -424,6 +424,7 @@ pub(super) async fn get_session(
         .and_then(|raw| serde_json::from_str::<TaskPolicy>(raw).ok());
     let workflow_graph =
         build_workflow_graph(&workflow, task_policy.as_ref(), latest_run_row.as_ref());
+    let work_locations = advanced::session_work_locations(&state.inner.pool, &id).await?;
     Ok(Json(json!({
         "session": session,
         "messages": messages,
@@ -432,6 +433,7 @@ pub(super) async fn get_session(
         "tasks": tasks,
         "plans": plans,
         "workflowGraph": workflow_graph,
+        "workLocations": work_locations,
     })))
 }
 

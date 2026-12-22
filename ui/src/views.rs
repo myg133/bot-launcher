@@ -434,9 +434,18 @@ impl Launcher {
                     cx.listener(|this, _, _, cx| this.on_session_menu_delete_cancel(cx)),
                 ));
         } else {
+            let workspace_id = menu.session_id.clone();
             let rename_id = menu.session_id.clone();
             let delete_id = menu.session_id;
             panel = panel
+                .child(context_menu_item(
+                    "session-menu-workspace",
+                    "工作目录与工作位置…",
+                    false,
+                    cx.listener(move |this, _, _, cx| {
+                        this.on_session_menu_workspace(workspace_id.clone(), cx)
+                    }),
+                ))
                 .child(context_menu_item(
                     "session-menu-rename",
                     "重命名",

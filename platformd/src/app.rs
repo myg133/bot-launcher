@@ -96,6 +96,27 @@ pub(super) async fn run() -> Result<(), String> {
         Err(error) => eprintln!("启动清理过期电脑操作截图失败: {error}"),
     }
     tokio::spawn(cua::screenshot_cleanup_loop(state.clone()));
+    match retention::cleanup(
+        &state.inner.pool,
+        &state.inner.cfg.data_dir,
+        &state.inner.cfg.retention,
+    )
+    .await
+    {
+        Ok(report) if report.removed() > 0 => {
+            eprintln!(
+                "启动数据清理: callbacks={} audit={} run_events={} tasks={} locks={}",
+                report.callbacks,
+                report.audit_log,
+                report.run_events,
+                report.background_tasks,
+                report.folder_locks
+            );
+        }
+        Ok(_) => {}
+        Err(error) => eprintln!("启动数据清理失败: {error}"),
+    }
+    tokio::spawn(retention::cleanup_loop(state.clone()));
     tokio::spawn(reap_stale_runs(state.clone()));
     tokio::spawn(routine_scheduler(state.clone()));
     tokio::spawn(advanced::startup(state.clone()));
@@ -127,6 +148,10 @@ pub(super) async fn run() -> Result<(), String> {
         .route("/api/runs/{id}", get(get_run))
         .route("/api/runs/{id}/cancel", post(cancel_run))
         .route("/api/tools", get(list_tools))
+        .route(
+            "/api/maintenance/cleanup",
+            post(crate::retention::cleanup_handler),
+        )
         .route("/api/bots", get(list_bots_handler).post(create_bot_handler))
         .route(
             "/api/bots/{id}",

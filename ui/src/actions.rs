@@ -16,6 +16,7 @@ impl Launcher {
         self.show_hub = false;
         self.show_settings = false;
         self.show_tasks = false;
+        self.workspace_editor_open = false;
         self.action_error = None;
         TextInput::focus(&self.msg_input, window, cx);
         cx.notify();
@@ -414,11 +415,13 @@ impl Launcher {
             self.show_hub = false;
             self.show_settings = true;
             self.show_tasks = false;
+            self.workspace_editor_open = false;
             window.focus(&self._focus_handle, cx);
             self.reload_settings_on_next_snapshot = true;
             let _ = self.cmd_tx.send(Command::RefreshSettings);
         } else {
             self.show_settings = !self.show_settings;
+            self.workspace_editor_open = false;
             if self.show_settings {
                 self.show_tasks = false;
                 window.focus(&self._focus_handle, cx);
@@ -443,6 +446,7 @@ impl Launcher {
         self.show_settings = false;
         self.show_hub = false;
         self.show_tasks = false;
+        self.workspace_editor_open = false;
         self.action_error = None;
         self.settings_notice = None;
         let _ = self.cmd_tx.send(Command::NewSession);
@@ -467,7 +471,9 @@ impl Launcher {
         self.show_tasks = false;
         self.action_error = None;
         let _ = self.cmd_tx.send(Command::Select(id));
-        TextInput::focus(&self.msg_input, window, cx);
+        if !self.workspace_editor_open {
+            TextInput::focus(&self.msg_input, window, cx);
+        }
         cx.notify();
     }
 

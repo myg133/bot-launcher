@@ -30,6 +30,7 @@ mod permissions;
 mod pet;
 mod platform;
 mod recovery;
+mod retention;
 mod routines_api;
 mod run_dispatch;
 mod run_events;

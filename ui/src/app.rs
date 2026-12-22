@@ -33,6 +33,12 @@ impl Launcher {
             TextInput::new("输入回答或人工接管补充说明（可选）", "", window, cx)
         });
         let rename_input = cx.new(|cx| TextInput::new("会话标题", "", window, cx));
+        let workspace_dir_input =
+            cx.new(|cx| TextInput::new("会话工作目录（留空使用默认）", "", window, cx));
+        let workspace_location_path_input =
+            cx.new(|cx| TextInput::new("工作位置目录路径", "", window, cx));
+        let workspace_location_label_input =
+            cx.new(|cx| TextInput::new("标签（可选）", "", window, cx));
         let model_id_input = cx.new(|cx| TextInput::new("模型 ID（可选）", "", window, cx));
         let base_url_input = cx.new(|cx| TextInput::new("Base URL（可选）", "", window, cx));
         let token_env_input = cx.new(|cx| TextInput::new("Token 环境变量名（可选）", "", window, cx));
@@ -61,6 +67,11 @@ impl Launcher {
             cx.new(|cx| TextInput::new("输出价格（微单位/1K tokens）", "", window, cx));
         let focus_handle = cx.focus_handle();
         let activation_subscription = cx.observe_window_activation(window, |this, window, cx| {
+            let active = window.is_window_active();
+            if this.window_active != active {
+                this.window_active = active;
+                this.sync_worker_window_state();
+            }
             if !this.quick_mode || this.hidden {
                 return;
             }
@@ -133,6 +144,16 @@ impl Launcher {
             renaming: false,
             rename_id: None,
             session_menu: None,
+            workspace_editor_open: false,
+            workspace_loaded_id: None,
+            workspace_dir_input,
+            workspace_location_path_input,
+            workspace_location_label_input,
+            workspace_read_only: false,
+            workspace_error: None,
+            workspace_notice: None,
+            window_active: true,
+            worker_window_state: (false, true),
             settings_error: None,
             settings_notice: None,
             action_error: None,
@@ -245,9 +266,11 @@ impl Launcher {
     ) {
         cx.spawn(async move |this, cx| {
             loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(45))
-                    .await;
+                let delay = match this.update(cx, |launcher, _| launcher.event_loop_delay()) {
+                    Ok(delay) => delay,
+                    Err(_) => break,
+                };
+                cx.background_executor().timer(delay).await;
                 let mut batch = Vec::new();
                 while let Ok(event) = events.try_recv() {
                     batch.push(event);
@@ -480,6 +503,9 @@ impl Launcher {
                             self.action_error = Some(error);
                         }
                     },
+                    "workspace_save" | "workspace_location_add" | "workspace_location_remove" => {
+                        self.on_workspace_result(tag.as_str(), result, cx);
+                    }
                     "computer_stop"
                     | "computer_pause"
                     | "computer_resume"
@@ -558,6 +584,9 @@ impl Launcher {
         self.vision_payload = snapshot.vision.clone();
         self.engines = snapshot.engines.clone();
         self.snapshot = snapshot;
+        if self.workspace_editor_open {
+            self.sync_workspace_inputs(cx);
+        }
         if should_scroll {
             self.messages_scroll.scroll_to_bottom();
         }
@@ -647,6 +676,28 @@ impl Launcher {
         self.settings_loaded = true;
     }
 
+    pub(crate) fn event_loop_delay(&self) -> Duration {
+        if self.hidden {
+            Duration::from_millis(160)
+        } else if self.quick_mode || self.window_active {
+            Duration::from_millis(45)
+        } else {
+            Duration::from_millis(120)
+        }
+    }
+
+    pub(crate) fn sync_worker_window_state(&mut self) {
+        let state = (self.hidden, self.window_active && !self.hidden);
+        if self.worker_window_state == state {
+            return;
+        }
+        self.worker_window_state = state;
+        let _ = self.cmd_tx.send(Command::SetWindowState {
+            hidden: state.0,
+            active: state.1,
+        });
+    }
+
     pub(crate) fn apply_pending_window_state(
         &mut self,
         window: &mut Window,
@@ -696,6 +747,8 @@ impl Launcher {
         self.quick_window_active = false;
         self.quick_activation_epoch = self.quick_activation_epoch.wrapping_add(1);
         self.session_menu = None;
+        self.window_active = false;
+        self.sync_worker_window_state();
         cx.notify();
     }
 
@@ -731,6 +784,9 @@ impl Launcher {
                 self.pending_activate = true;
             }
             self.hidden = false;
+            self.window_active = true;
+            self.sync_worker_window_state();
+            let _ = self.cmd_tx.send(Command::Refresh);
         }
         self.pending_activate = true;
     }
@@ -747,6 +803,8 @@ impl Launcher {
         self.quick_window_active = false;
         self.quick_activation_epoch = self.quick_activation_epoch.wrapping_add(1);
         self.session_menu = None;
+        self.window_active = false;
+        self.sync_worker_window_state();
         cx.notify();
     }
 
@@ -776,6 +834,7 @@ impl Launcher {
         self.show_hub = false;
         self.show_hub_form = false;
         self.show_tasks = false;
+        self.workspace_editor_open = false;
         self.renaming = false;
         self.rename_id = None;
         self.session_menu = None;
@@ -801,6 +860,7 @@ impl Launcher {
         self.show_hub_form = false;
         self.show_tasks = false;
         self.show_settings = false;
+        self.workspace_editor_open = false;
         self.renaming = false;
         self.rename_id = None;
         self.session_menu = None;

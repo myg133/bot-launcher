@@ -1,6 +1,7 @@
 #![cfg_attr(all(target_os = "windows", not(test)), windows_subsystem = "windows")]
 
 mod config;
+mod doctor;
 mod platform;
 mod service;
 #[cfg(windows)]
@@ -11,7 +12,7 @@ use std::path::PathBuf;
 use std::process::Child;
 use std::time::{Duration, Instant};
 
-const HELP: &str = "PiBot Launcher supervisor\n\nUsage:\n  pibot [start] [--config PATH]     start resident supervisor, platformd and pet\n  pibot toggle-quick [--session ID] toggle quick chat bubble\n  pibot show-quick | show-full | new-quick | show-settings | hide\n  pibot quit                        ask launcher process to exit\n  pibot stop                        stop supervisor, platformd, launcher and pet\n  pibot status                      show service status\n  pibot install | uninstall         enable or disable login autostart\n  pibot --version";
+const HELP: &str = "PiBot Launcher supervisor\n\nUsage:\n  pibot [start] [--config PATH]     start resident supervisor, platformd and pet\n  pibot doctor [--json]             diagnose installation, services, logs and config\n  pibot toggle-quick [--session ID] toggle quick chat bubble\n  pibot show-quick | show-full | new-quick | show-settings | hide\n  pibot quit                        ask launcher process to exit\n  pibot stop                        stop supervisor, platformd, launcher and pet\n  pibot status                      show service status\n  pibot install | uninstall         enable or disable login autostart\n  pibot --version";
 
 fn run_supervisor(layout: &Layout) -> Result<(), String> {
     platform::reset_stop_flag();
@@ -184,6 +185,10 @@ fn main() {
         "stop" => service::stop_cli(&layout),
         "status" => {
             let code = service::status_cli(&layout);
+            std::process::exit(code);
+        }
+        "doctor" => {
+            let code = doctor::run_doctor(&layout, rest.iter().any(|arg| arg == "--json"));
             std::process::exit(code);
         }
         "toggle-quick" | "toggle" | "show-quick" | "show-full" | "new-quick"

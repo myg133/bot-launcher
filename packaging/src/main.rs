@@ -249,12 +249,12 @@ fn write_config(stage: &Path, options: &Options, visiond_included: bool) -> Resu
 fn write_readme(stage: &Path, options: &Options) -> Result<(), String> {
     let content = if options.platform == "windows" {
         format!(
-            "PiBot {} ({}-{})\n\nQuick start:\n  pibot.exe                      start supervisor, tray, platformd and pet\n  pibot.exe toggle-quick         show/hide quick chat bubble\n  pibot.exe show-full            open full window\n  pibot.exe show-settings        open settings\n  pibot.exe status               show service status\n  pibot.exe stop                 stop supervisor and all services\n  pibot.exe install              enable Windows login autostart\n  pibot.exe uninstall            remove Windows login autostart\n\nMove the whole folder to migrate configuration and data. Keep config/, data/,\nlogs/ and models/ together. External engines (pi, omp, mcode) are not bundled;\ninstall them separately and make sure they are on PATH.\nSee licenses/ for AGPLNC-1.0 and the bundled sidecar MITNC-1.0 license.\n",
+            "PiBot {} ({}-{})\n\nQuick start:\n  pibot.exe                      start supervisor, tray, platformd and pet\n  pibot.exe doctor               diagnose install, config, logs and services\n  pibot.exe doctor --json        machine-readable diagnostics\n  pibot.exe toggle-quick         show/hide quick chat bubble\n  pibot.exe show-full            open full window\n  pibot.exe show-settings        open settings\n  pibot.exe status               show service status\n  pibot.exe stop                 stop supervisor and all services\n  pibot.exe install              enable Windows login autostart\n  pibot.exe uninstall            remove Windows login autostart\n\nPackage validation:\n  powershell -ExecutionPolicy Bypass -File scripts\\verify-package.ps1\n  powershell -ExecutionPolicy Bypass -File scripts\\verify-windows.ps1 -Exercise\n\nMove the whole folder to migrate configuration and data. Keep config/, data/,\nlogs/ and models/ together. Logs rotate automatically (default 5 MiB, 3 backups;\noverride with PIBOT_LOG_MAX_BYTES). External engines (pi, omp, mcode) are not\nbundled; install them separately and make sure they are on PATH.\nSee licenses/ for third-party and project licenses.\n",
             options.version, options.platform, options.arch
         )
     } else {
         format!(
-            "PiBot {} ({}-{})\n\nQuick start:\n  ./pibot                        start supervisor, platformd and pet\n  ./pibot toggle-quick           show/hide quick chat bubble\n  ./pibot show-full              open full window\n  ./pibot show-settings         open settings\n  ./pibot status                 show service status\n  ./pibot stop                   stop supervisor and all services\n  ./pibot install                create XDG autostart entry\n  ./pibot uninstall              remove XDG autostart entry\n\nOn XFCE, start/install registers the ui.hotkey shortcut automatically and\nenables the xfwm4 compositor when needed so the pet has no black background;\nthe pet also pins itself above all workspaces and moves to its screen corner\n(requires xdotool and xfconf-query). Other X11/i3 users can bind a shortcut to:\n  <this folder>/pibot toggle-quick\n\nMove the whole folder to migrate configuration and data. Keep config/, data/,\nlogs/ and models/ together. External engines (pi, omp, mcode) are not bundled;\ninstall them separately and make sure they are on PATH. See licenses/ for\nAGPLNC-1.0 and the bundled sidecar MITNC-1.0 license.\n",
+            "PiBot {} ({}-{})\n\nQuick start:\n  ./pibot                        start supervisor, platformd and pet\n  ./pibot doctor                 diagnose install, config, logs and services\n  ./pibot doctor --json          machine-readable diagnostics\n  ./pibot toggle-quick           show/hide quick chat bubble\n  ./pibot show-full              open full window\n  ./pibot show-settings          open settings\n  ./pibot status                 show service status\n  ./pibot stop                   stop supervisor and all services\n  ./pibot install                create XDG autostart entry\n  ./pibot uninstall              remove XDG autostart entry\n\nPackage validation:\n  ./scripts/verify-package.sh --root .\n\nOn XFCE, start/install registers the ui.hotkey shortcut automatically and\nenables the xfwm4 compositor when needed so the pet has no black background.\nLogs rotate automatically (default 5 MiB, 3 backups; override with\nPIBOT_LOG_MAX_BYTES). Keep config/, data/, logs/ and models/ together when\nmoving the package. External engines (pi, omp, mcode) are not bundled.\nSee licenses/ for third-party and project licenses.\n",
             options.version, options.platform, options.arch
         )
     };
@@ -506,6 +506,27 @@ fn run(options: &Options) -> Result<(), String> {
             &stage.join("scripts").join("pi-mcp-bridge-filter.sh"),
             true,
         )?;
+        let verify = options.root.join("scripts").join("verify-package.sh");
+        if verify.is_file() {
+            copy_file(
+                &verify,
+                &stage.join("scripts").join("verify-package.sh"),
+                true,
+            )?;
+        }
+    } else {
+        for script in [
+            "pibot-daemon.ps1",
+            "pibot-toggle.ps1",
+            "verify-package.ps1",
+            "verify-windows.ps1",
+        ] {
+            copy_file(
+                &options.root.join("scripts").join(script),
+                &stage.join("scripts").join(script),
+                false,
+            )?;
+        }
     }
     write_config(&stage, options, visiond_included)?;
     let licenses = stage.join("licenses");
@@ -530,6 +551,14 @@ fn run(options: &Options) -> Result<(), String> {
     }
     fs::write(stage.join("VERSION"), format!("{}\n", options.version))
         .map_err(|error| format!("写入 VERSION 失败: {error}"))?;
+    fs::write(
+        stage.join("BUILD-INFO.txt"),
+        format!(
+            "version={}\nplatform={}\narch={}\nprofile={}\n",
+            options.version, options.platform, options.arch, options.profile
+        ),
+    )
+    .map_err(|error| format!("写入 BUILD-INFO 失败: {error}"))?;
     write_readme(&stage, options)?;
     for dir in ["data", "logs", "models"] {
         let _ = fs::create_dir_all(stage.join(dir));

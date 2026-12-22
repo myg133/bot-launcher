@@ -395,6 +395,7 @@ impl Launcher {
             self.show_tasks = true;
             self.show_settings = false;
             self.show_hub = false;
+            self.workspace_editor_open = false;
             self.renaming = false;
             self.rename_id = None;
             window.focus(&self._focus_handle, cx);
@@ -420,6 +421,7 @@ impl Launcher {
             self.show_hub_form = false;
             self.show_settings = false;
             self.show_tasks = false;
+            self.workspace_editor_open = false;
             window.focus(&self._focus_handle, cx);
             self.load_hub_tab(cx);
         }

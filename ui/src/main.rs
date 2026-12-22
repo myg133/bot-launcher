@@ -24,6 +24,7 @@ mod types;
 mod views;
 mod window_helpers;
 mod worker;
+mod workspace;
 
 use gpui::{
     actions, anchored, canvas, deferred, div, point, prelude::*, px, rgb, relative, size, Bounds,
@@ -101,6 +102,16 @@ struct Launcher {
     renaming: bool,
     rename_id: Option<String>,
     session_menu: Option<SessionContextMenu>,
+    workspace_editor_open: bool,
+    workspace_loaded_id: Option<String>,
+    workspace_dir_input: Entity<TextInput>,
+    workspace_location_path_input: Entity<TextInput>,
+    workspace_location_label_input: Entity<TextInput>,
+    workspace_read_only: bool,
+    workspace_error: Option<String>,
+    workspace_notice: Option<String>,
+    window_active: bool,
+    worker_window_state: (bool, bool),
     settings_error: Option<String>,
     settings_notice: Option<String>,
     action_error: Option<String>,
@@ -192,6 +203,8 @@ impl Render for Launcher {
                         self.render_hub(cx)
                     } else if self.show_settings {
                         self.render_settings(cx)
+                    } else if self.workspace_editor_open {
+                        self.render_workspace_editor(cx)
                     } else if self.show_tasks {
                         self.render_tasks(cx)
                     } else {
@@ -1061,6 +1074,31 @@ mod tests {
         assert!(!running.latest_run.as_ref().unwrap().computer_paused);
         assert!(running.latest_run.as_ref().unwrap().computer_confirmation.is_none());
         assert!(running.computer_steps.is_empty());
+    }
+
+    #[test]
+    fn parses_session_work_locations_and_skips_invalid_entries() {
+        let detail = model::parse_session_detail(&json!({
+            "session": {
+                "id": "sess_ws",
+                "title": "workspace",
+                "workdir": "/home/user/project"
+            },
+            "messages": [],
+            "workLocations": [
+                {"id": "wloc_1", "path": "/tmp/readonly", "label": "参考", "readOnly": true},
+                {"id": "wloc_2", "path": "/tmp/writable", "label": "", "readOnly": false},
+                {"id": "", "path": "/tmp/ignored", "label": "bad"},
+                {"id": "wloc_3", "path": "", "label": "bad"}
+            ]
+        }));
+        assert_eq!(detail.workdir.as_deref(), Some("/home/user/project"));
+        assert_eq!(detail.work_locations.len(), 2);
+        assert_eq!(detail.work_locations[0].id, "wloc_1");
+        assert_eq!(detail.work_locations[0].label, "参考");
+        assert!(detail.work_locations[0].read_only);
+        assert_eq!(detail.work_locations[1].id, "wloc_2");
+        assert!(!detail.work_locations[1].read_only);
     }
 
     #[test]

@@ -767,6 +767,53 @@ impl Default for BackgroundConfig {
     }
 }
 
+fn default_cleanup_interval() -> u64 {
+    21_600
+}
+
+fn default_callback_retention_days() -> u32 {
+    7
+}
+
+fn default_audit_retention_days() -> u32 {
+    90
+}
+
+fn default_run_event_retention_days() -> u32 {
+    30
+}
+
+fn default_background_task_retention_days() -> u32 {
+    30
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RetentionConfig {
+    #[serde(default = "default_cleanup_interval")]
+    pub cleanup_interval_seconds: u64,
+    #[serde(default = "default_callback_retention_days")]
+    pub callbacks_days: u32,
+    #[serde(default = "default_audit_retention_days")]
+    pub audit_days: u32,
+    #[serde(default = "default_run_event_retention_days")]
+    pub run_events_days: u32,
+    #[serde(default = "default_background_task_retention_days")]
+    pub background_tasks_days: u32,
+}
+
+impl Default for RetentionConfig {
+    fn default() -> Self {
+        Self {
+            cleanup_interval_seconds: default_cleanup_interval(),
+            callbacks_days: default_callback_retention_days(),
+            audit_days: default_audit_retention_days(),
+            run_events_days: default_run_event_retention_days(),
+            background_tasks_days: default_background_task_retention_days(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConfigFile {
@@ -789,6 +836,8 @@ pub struct ConfigFile {
     pub background: BackgroundConfig,
     #[serde(default)]
     pub vision: VisionRuntimeConfig,
+    #[serde(default)]
+    pub retention: RetentionConfig,
     #[serde(default)]
     pub defaults: MutableSettings,
     #[serde(skip)]
@@ -832,6 +881,19 @@ impl ConfigFile {
                 "sandbox.mode 只能是 off / auto / bwrap / seatbelt / adapter（当前 {}）",
                 cfg.sandbox.mode
             ));
+        }
+        if cfg.retention.cleanup_interval_seconds > 604_800 {
+            return Err("retention.cleanupIntervalSeconds 不能超过 604800".into());
+        }
+        for (name, days) in [
+            ("callbacksDays", cfg.retention.callbacks_days),
+            ("auditDays", cfg.retention.audit_days),
+            ("runEventsDays", cfg.retention.run_events_days),
+            ("backgroundTasksDays", cfg.retention.background_tasks_days),
+        ] {
+            if days > 3650 {
+                return Err(format!("retention.{name} 不能超过 3650"));
+            }
         }
         let base = path
             .parent()

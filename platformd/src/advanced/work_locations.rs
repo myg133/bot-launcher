@@ -4,7 +4,7 @@ use super::*;
 
 // ─────────────────────────── Workspace locations & locks ───────────────────────────
 
-pub(super) async fn session_work_locations(pool: &SqlitePool, session_id: &str) -> Result<Vec<Value>, AppError> {
+pub(crate) async fn session_work_locations(pool: &SqlitePool, session_id: &str) -> Result<Vec<Value>, AppError> {
     let rows = sqlx::query("SELECT * FROM work_locations WHERE session_id = ? ORDER BY created_at ASC")
         .bind(session_id)
         .fetch_all(pool)

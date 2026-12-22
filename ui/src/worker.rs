@@ -11,6 +11,18 @@ use std::time::Duration;
 
 pub const DEFAULT_URL: &str = "http://127.0.0.1:9300";
 
+fn poll_delay_ms(hidden: bool, active: bool, online: bool) -> u64 {
+    if hidden {
+        if active { 500 } else { 3000 }
+    } else if active {
+        250
+    } else if online {
+        1500
+    } else {
+        900
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Snapshot {
     pub online: bool,
@@ -45,6 +57,10 @@ pub enum Command {
     Retry,
     Refresh,
     RefreshSettings,
+    SetWindowState {
+        hidden: bool,
+        active: bool,
+    },
     Api {
         tag: String,
         method: String,
@@ -80,6 +96,8 @@ struct Worker {
     offline_reason: Option<String>,
     last_snapshot: Option<Snapshot>,
     settings_refresh_ticks: u32,
+    window_hidden: bool,
+    window_active: bool,
 }
 
 pub fn spawn(
@@ -103,17 +121,17 @@ pub fn spawn(
                 offline_reason: Some("正在连接本地守护进程".into()),
                 last_snapshot: None,
                 settings_refresh_ticks: 0,
+                window_hidden: false,
+                window_active: true,
             };
             worker.refresh(true);
             worker.publish(&events);
             loop {
-                let wait = if worker.active() {
-                    250
-                } else if worker.online {
-                    1500
-                } else {
-                    900
-                };
+                let wait = poll_delay_ms(
+                    worker.window_hidden,
+                    worker.active(),
+                    worker.online,
+                );
                 match commands.recv_timeout(Duration::from_millis(wait)) {
                     Ok(cmd) => {
                         worker.handle(cmd, &events);
@@ -381,6 +399,14 @@ impl Worker {
                 self.last_snapshot = None;
                 self.refresh(true);
             }
+            Command::SetWindowState { hidden, active } => {
+                let changed = self.window_hidden != hidden || self.window_active != active;
+                self.window_hidden = hidden;
+                self.window_active = active;
+                if changed && !hidden {
+                    self.refresh(false);
+                }
+            }
             Command::Rename { id, title } => {
                 let title = title.trim().to_string();
                 if title.is_empty() || title.chars().count() > 120 {
@@ -503,5 +529,18 @@ impl Worker {
 
     fn action_error(&self, events: &Sender<Event>, text: String) {
         let _ = events.send(Event::ActionError(text));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn poll_delay_throttles_hidden_idle_windows() {
+        assert_eq!(poll_delay_ms(false, true, true), 250);
+        assert_eq!(poll_delay_ms(false, false, true), 1500);
+        assert_eq!(poll_delay_ms(true, false, true), 3000);
+        assert_eq!(poll_delay_ms(true, true, true), 500);
     }
 }

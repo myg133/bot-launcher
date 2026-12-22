@@ -7,6 +7,57 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+const DEFAULT_LOG_MAX_BYTES: u64 = 5 * 1024 * 1024;
+const LOG_BACKUPS: usize = 3;
+
+fn log_max_bytes() -> u64 {
+    std::env::var("PIBOT_LOG_MAX_BYTES")
+        .ok()
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .filter(|value| *value >= 1024)
+        .unwrap_or(DEFAULT_LOG_MAX_BYTES)
+}
+
+fn backup_path(path: &Path, index: usize) -> std::path::PathBuf {
+    let mut name = path.as_os_str().to_os_string();
+    name.push(format!(".{index}"));
+    std::path::PathBuf::from(name)
+}
+
+pub fn rotate_log_if_needed(path: &Path) -> Result<bool, String> {
+    rotate_log_with_limit(path, log_max_bytes(), LOG_BACKUPS)
+}
+
+fn rotate_log_with_limit(path: &Path, max_bytes: u64, keep: usize) -> Result<bool, String> {
+    let len = match std::fs::metadata(path) {
+        Ok(metadata) => metadata.len(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(format!("读取日志 {} 失败: {error}", path.display())),
+    };
+    if len < max_bytes || keep == 0 {
+        return Ok(false);
+    }
+    for index in (1..=keep).rev() {
+        let target = backup_path(path, index);
+        if index == keep {
+            let _ = std::fs::remove_file(&target);
+        }
+        if index > 1 {
+            let source = backup_path(path, index - 1);
+            if source.is_file() {
+                let _ = std::fs::remove_file(&target);
+                std::fs::rename(&source, &target)
+                    .map_err(|error| format!("轮转日志 {} 失败: {error}", source.display()))?;
+            }
+        }
+    }
+    let first = backup_path(path, 1);
+    let _ = std::fs::remove_file(&first);
+    std::fs::rename(path, &first)
+        .map_err(|error| format!("轮转日志 {} 失败: {error}", path.display()))?;
+    Ok(true)
+}
+
 pub fn log_line(layout: &Layout, message: &str) {
     let _ = layout.ensure_dirs();
     let secs = SystemTime::now()
@@ -14,10 +65,12 @@ pub fn log_line(layout: &Layout, message: &str) {
         .map(|duration| duration.as_secs())
         .unwrap_or(0);
     let line = format!("{secs} pid={} {message}\n", std::process::id());
+    let log_path = layout.logs_dir.join("supervisor.log");
+    let _ = rotate_log_if_needed(&log_path);
     if let Ok(mut file) = OpenOptions::new()
         .create(true)
         .append(true)
-        .open(layout.logs_dir.join("supervisor.log"))
+        .open(&log_path)
     {
         let _ = file.write_all(line.as_bytes());
     }
@@ -110,6 +163,7 @@ fn spawn_logged(
 ) -> Result<Child, String> {
     layout.ensure_dirs()?;
     let log_path = layout.logs_dir.join(log_name);
+    let _ = rotate_log_if_needed(&log_path);
     let log = OpenOptions::new()
         .create(true)
         .append(true)
@@ -343,4 +397,31 @@ pub fn status_cli(layout: &Layout) -> i32 {
     println!("data: {}", layout.data_dir.display());
     println!("logs: {}", layout.logs_dir.display());
     if healthy { 0 } else { 1 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rotates_large_logs_and_keeps_backups() {
+        let dir = std::env::temp_dir().join(format!(
+            "pibot-log-test-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|duration| duration.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("platformd.log");
+        std::fs::write(&path, vec![b'a'; 32]).unwrap();
+        std::fs::write(backup_path(&path, 1), b"older").unwrap();
+        assert!(rotate_log_with_limit(&path, 16, 2).unwrap());
+        assert!(!path.exists());
+        assert_eq!(std::fs::read(backup_path(&path, 1)).unwrap(), vec![b'a'; 32]);
+        assert_eq!(std::fs::read(backup_path(&path, 2)).unwrap(), b"older");
+        assert!(!rotate_log_with_limit(&path, 16, 2).unwrap());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -1996,6 +1996,23 @@ class PlatformdCase(unittest.TestCase):
         self.assertEqual(
             (workdir / "inside.txt").read_text(encoding="utf-8"), "updated"
         )
+        detail = self.session_view(session["id"])
+        self.assertEqual(len(detail["workLocations"]), 1)
+        self.assertEqual(detail["workLocations"][0]["label"], "只读目录")
+        self.assertTrue(detail["workLocations"][0]["readOnly"])
+        self.assertEqual(detail["session"]["workdir"], str(workdir))
+        new_workdir = Path(self.tmp.name) / "boundary-ws-next"
+        status, patched = self.api(
+            "PATCH", f"/api/sessions/{session['id']}", {"workdir": str(new_workdir)}
+        )
+        self.assertEqual(status, 200, patched)
+        self.assertEqual(patched["session"]["workdir"], str(new_workdir))
+        self.assertTrue(new_workdir.is_dir())
+        status, reset = self.api(
+            "PATCH", f"/api/sessions/{session['id']}", {"workdir": ""}
+        )
+        self.assertEqual(status, 200, reset)
+        self.assertTrue(reset["session"]["workdir"].endswith(session["id"]))
 
     def test_routines_api_and_scheduler(self) -> None:
         status, invalid = self.api(
@@ -9581,6 +9598,148 @@ class PlatformdCase(unittest.TestCase):
         self.assertEqual(
             self.run_view(run["run_id"])["agentSessionId"], "agent_v21_bind"
         )
+
+    def test_data_retention_cleanup(self) -> None:
+        session = self.create_session({"title": "数据保留清理"})
+        run = self.create_run(session["id"], "保留清理测试")
+        self.complete_run(run, "完成")
+        tasks_dir = self.data_dir / "tasks"
+        tasks_dir.mkdir(parents=True, exist_ok=True)
+        old_log = tasks_dir / "old-task.log"
+        new_log = tasks_dir / "new-task.log"
+        old_log.write_text("old", encoding="utf-8")
+        new_log.write_text("new", encoding="utf-8")
+        old_ts = "2000-01-01T00:00:00.000Z"
+        new_ts = "2999-01-01T00:00:00.000Z"
+        db = sqlite3.connect(self.data_dir / "platform.sqlite", timeout=5)
+        try:
+            db.execute(
+                "UPDATE runs SET created_at = ? WHERE run_id = ?",
+                (old_ts, run["run_id"]),
+            )
+            db.execute(
+                "INSERT INTO callbacks(callback_id, kind, body, response, created_at) VALUES (?,?,?,?,?)",
+                ("old-startup", "turn", "{}", "{}", old_ts),
+            )
+            db.execute(
+                "INSERT INTO callbacks(callback_id, kind, body, response, created_at) VALUES (?,?,?,?,?)",
+                ("new-callback", "turn", "{}", "{}", new_ts),
+            )
+            db.execute(
+                "INSERT INTO audit_log(created_at, category, action, actor, detail_json) VALUES (?,?,?,?,?)",
+                (old_ts, "test", "old", "test", "{}"),
+            )
+            db.execute(
+                "INSERT INTO audit_log(created_at, category, action, actor, detail_json) VALUES (?,?,?,?,?)",
+                (new_ts, "test", "new", "test", "{}"),
+            )
+            db.execute(
+                "INSERT INTO run_events(session_id, run_id, kind, status, created_at) VALUES (?,?,?,?,?)",
+                (session["id"], run["run_id"], "tool", "completed", old_ts),
+            )
+            db.execute(
+                "INSERT INTO run_events(session_id, run_id, kind, status, created_at) VALUES (?,?,?,?,?)",
+                (session["id"], run["run_id"], "tool", "completed", new_ts),
+            )
+            for task_id, status, finished_at, log_path in [
+                ("task-old", "completed", old_ts, str(old_log)),
+                ("task-new", "completed", new_ts, str(new_log)),
+                ("task-running", "running", None, str(new_log)),
+            ]:
+                db.execute(
+                    "INSERT INTO background_tasks(id, session_id, command, status, log_path, created_at, finished_at) VALUES (?,?,?,?,?,?,?)",
+                    (task_id, session["id"], "true", status, log_path, old_ts, finished_at),
+                )
+            db.execute(
+                "INSERT INTO folder_locks(path, session_id, acquired_at, expires_at) VALUES (?,?,?,?)",
+                ("/tmp/expired-lock", session["id"], old_ts, old_ts),
+            )
+            db.execute(
+                "INSERT INTO folder_locks(path, session_id, acquired_at, expires_at) VALUES (?,?,?,?)",
+                ("/tmp/valid-lock", session["id"], new_ts, new_ts),
+            )
+            db.commit()
+        finally:
+            db.close()
+
+        self.stop_platformd()
+        self.proc = self.start_platformd()
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline and old_log.exists():
+            time.sleep(0.05)
+        self.assertFalse(old_log.exists(), "启动清理应删除过期任务日志")
+        self.assertTrue(new_log.exists())
+        db = sqlite3.connect(self.data_dir / "platform.sqlite", timeout=5)
+        try:
+            self.assertEqual(
+                db.execute(
+                    "SELECT COUNT(*) FROM callbacks WHERE callback_id = 'old-startup'"
+                ).fetchone()[0],
+                0,
+            )
+            self.assertEqual(
+                db.execute(
+                    "SELECT COUNT(*) FROM callbacks WHERE callback_id = 'new-callback'"
+                ).fetchone()[0],
+                1,
+            )
+            self.assertEqual(
+                db.execute("SELECT COUNT(*) FROM background_tasks WHERE id = 'task-old'").fetchone()[0],
+                0,
+            )
+            self.assertEqual(
+                db.execute("SELECT COUNT(*) FROM background_tasks WHERE id = 'task-new'").fetchone()[0],
+                1,
+            )
+            manual_log = tasks_dir / "manual-old.log"
+            manual_log.write_text("old", encoding="utf-8")
+            db.execute(
+                "INSERT INTO callbacks(callback_id, kind, body, response, created_at) VALUES (?,?,?,?,?)",
+                ("old-manual", "turn", "{}", "{}", old_ts),
+            )
+            db.execute(
+                "INSERT INTO audit_log(created_at, category, action, actor, detail_json) VALUES (?,?,?,?,?)",
+                (old_ts, "test", "old-manual", "test", "{}"),
+            )
+            db.execute(
+                "INSERT INTO run_events(session_id, run_id, kind, status, created_at) VALUES (?,?,?,?,?)",
+                (session["id"], run["run_id"], "tool", "completed", old_ts),
+            )
+            db.execute(
+                "INSERT INTO background_tasks(id, session_id, command, status, log_path, created_at, finished_at) VALUES (?,?,?,?,?,?,?)",
+                ("task-manual", session["id"], "true", "completed", str(manual_log), old_ts, old_ts),
+            )
+            db.execute(
+                "INSERT INTO folder_locks(path, session_id, acquired_at, expires_at) VALUES (?,?,?,?)",
+                ("/tmp/manual-expired-lock", session["id"], old_ts, old_ts),
+            )
+            db.commit()
+        finally:
+            db.close()
+        status, report = self.api("POST", "/api/maintenance/cleanup", {})
+        self.assertEqual(status, 200, report)
+        self.assertGreaterEqual(report["callbacks"], 1)
+        self.assertGreaterEqual(report["auditLog"], 1)
+        self.assertGreaterEqual(report["runEvents"], 1)
+        self.assertGreaterEqual(report["backgroundTasks"], 1)
+        self.assertGreaterEqual(report["folderLocks"], 1)
+        self.assertGreaterEqual(report["backgroundLogFiles"], 1)
+        db = sqlite3.connect(self.data_dir / "platform.sqlite", timeout=5)
+        try:
+            self.assertEqual(
+                db.execute("SELECT COUNT(*) FROM callbacks WHERE callback_id = 'old-manual'").fetchone()[0],
+                0,
+            )
+            self.assertEqual(
+                db.execute("SELECT COUNT(*) FROM audit_log WHERE action = 'new'").fetchone()[0],
+                1,
+            )
+            self.assertEqual(
+                db.execute("SELECT COUNT(*) FROM folder_locks WHERE path = '/tmp/valid-lock'").fetchone()[0],
+                1,
+            )
+        finally:
+            db.close()
 
     def test_screenshot_retention_cleanup(self) -> None:
         self.extra_env["PIBOT_COMPUTER_BACKEND"] = "windows-stub"

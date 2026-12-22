@@ -19,6 +19,13 @@ jobs:
       - run: cargo build --workspace
       - run: cargo build --manifest-path ui/Cargo.toml
       - run: cargo run -p pibot-pack -- --profile debug --allow-missing-sidecar --out dist --no-zip
+      - name: Verify portable package
+        run: bash scripts/verify-package.sh --allow-missing-sidecar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pibot-linux-portable-debug
+          path: dist/PiBot-*-linux-*/
+          if-no-files-found: error
 
   windows:
     runs-on: windows-latest
@@ -30,3 +37,14 @@ jobs:
       - run: cargo build --workspace
       - run: cargo build --manifest-path ui/Cargo.toml
       - run: cargo run -p pibot-pack -- --profile debug --allow-missing-sidecar --out dist --no-zip
+      - name: Verify portable package
+        shell: pwsh
+        run: |
+          $pkg = Get-ChildItem dist -Directory -Filter "PiBot-*-windows-*" | Select-Object -First 1
+          if (-not $pkg) { throw "portable package not found" }
+          ./scripts/verify-package.ps1 -Root $pkg.FullName -AllowMissingSidecar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pibot-windows-portable-debug
+          path: dist/PiBot-*-windows-*/
+          if-no-files-found: error

@@ -63,6 +63,14 @@ pub struct RunView {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
+pub struct WorkLocationInfo {
+    pub id: String,
+    pub path: String,
+    pub label: String,
+    pub read_only: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct SessionDetail {
     pub id: String,
     pub title: String,
@@ -70,6 +78,7 @@ pub struct SessionDetail {
     pub group_id: Option<String>,
     pub kind: String,
     pub workdir: Option<String>,
+    pub work_locations: Vec<WorkLocationInfo>,
     pub workflow_graph: Option<Value>,
     pub computer_steps: Vec<Value>,
     pub messages: Vec<MessageView>,
@@ -493,6 +502,22 @@ pub fn parse_session_detail(v: &Value) -> SessionDetail {
             if value.is_empty() { "chat".into() } else { value }
         },
         workdir: opt_s(&session, "workdir").filter(|v| !v.is_empty()),
+        work_locations: v
+            .get("workLocations")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .map(|item| WorkLocationInfo {
+                        id: s(item, "id"),
+                        path: s(item, "path"),
+                        label: s(item, "label"),
+                        read_only: bool_or(item, "readOnly", false),
+                    })
+                    .filter(|item| !item.id.is_empty() && !item.path.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default(),
         workflow_graph: v.get("workflowGraph").filter(|g| !g.is_null()).cloned(),
         computer_steps: v
             .get("computerSteps")
