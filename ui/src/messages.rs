@@ -66,14 +66,14 @@ impl Launcher {
             } else {
                 text.to_string()
             };
-            block = block.child(
-                div()
-                    .whitespace_normal()
-                    .text_size(dp(12.))
-                    .line_height(dp(18.))
-                    .text_color(rgb(0x9aa7b8))
-                    .child(rendered),
-            );
+            block = block                    .child(
+                        div()
+                            .whitespace_normal()
+                            .text_size(dp(12.))
+                            .line_height(dp(18.))
+                            .text_color(rgb(0x9aa7b8))
+                            .child(selectable_text(format!("thinking-{key}"), rendered)),
+                    );
         }
         block
     }
@@ -215,7 +215,10 @@ impl Launcher {
                             .text_size(dp(13.))
                             .line_height(dp(19.))
                             .text_color(rgb(text_color))
-                            .child(message_text),
+                            .child(selectable_text(
+                                format!("msg-text-{}", message.id),
+                                message_text,
+                            )),
                     );
                 if is_user {
                     list = list.child(
@@ -301,7 +304,11 @@ impl Launcher {
                             });
                         }
                         if let Some(text) = answer {
-                            column = column.child(answer_bubble(text, active));
+                            column = column.child(answer_bubble(
+                                format!("run-answer-{}", run.run_id),
+                                text,
+                                active,
+                            ));
                         }
                         list = list
                             .child(div().flex().w_full().justify_start().child(column));
@@ -349,7 +356,11 @@ impl Launcher {
             .and_then(|error| error.get("details"))
             .filter(|details| !details.is_null())
         {
-            card = card.child(json_block("错误详情", details));
+            card = card.child(json_block(
+                &format!("error-details-{}", run.run_id),
+                "错误详情",
+                details,
+            ));
             has_content = true;
         }
         if let Some(usage) = run.usage.as_ref().filter(|usage| usage_has_content(usage)) {

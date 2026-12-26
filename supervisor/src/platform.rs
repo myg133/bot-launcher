@@ -1,8 +1,6 @@
 #[cfg(unix)]
 use std::fs::{File, OpenOptions};
-#[cfg(not(windows))]
-use std::path::PathBuf;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(windows)]
@@ -69,6 +67,39 @@ pub fn attach_parent_console() {
         windows_sys::Win32::System::Console::AttachConsole(
             windows_sys::Win32::System::Console::ATTACH_PARENT_PROCESS,
         );
+    }
+}
+
+pub fn ensure_user_path() {
+    let Some(home) = std::env::var_os("HOME")
+        .filter(|value| !value.is_empty())
+        .or_else(|| std::env::var_os("USERPROFILE").filter(|value| !value.is_empty()))
+    else {
+        return;
+    };
+    let home = PathBuf::from(home);
+    let dirs = [
+        home.join(".bun/bin"),
+        home.join(".local/bin"),
+        home.join(".cargo/bin"),
+        home.join(".local/share/pnpm"),
+        home.join(".npm-global/bin"),
+        home.join(".volta/bin"),
+        home.join(".local/share/mise/shims"),
+    ];
+    let current = std::env::var_os("PATH").unwrap_or_default();
+    let mut parts: Vec<PathBuf> = std::env::split_paths(&current).collect();
+    let mut changed = false;
+    for dir in dirs.into_iter().rev() {
+        if dir.is_dir() && !parts.iter().any(|part| part == &dir) {
+            parts.insert(0, dir);
+            changed = true;
+        }
+    }
+    if changed {
+        if let Ok(joined) = std::env::join_paths(parts) {
+            std::env::set_var("PATH", joined);
+        }
     }
 }
 

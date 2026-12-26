@@ -158,6 +158,7 @@ fn parse_args(raw: &[String]) -> Result<(Option<PathBuf>, Vec<String>), String> 
 
 fn main() {
     platform::attach_parent_console();
+    platform::ensure_user_path();
     let raw: Vec<String> = std::env::args().skip(1).collect();
     if raw.iter().any(|arg| matches!(arg.as_str(), "--help" | "-h")) {
         println!("{HELP}");

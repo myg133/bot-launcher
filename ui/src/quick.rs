@@ -69,7 +69,7 @@ impl Launcher {
                             .whitespace_normal()
                             .text_xs()
                             .text_color(rgb(DANGER))
-                            .child(error),
+                            .child(selectable_text("quick-action-error", error)),
                     )
                     .child(action_button(
                         "quick-dismiss-error",
@@ -102,6 +102,7 @@ impl Launcher {
             .track_focus(&self._focus_handle)
             .on_action(cx.listener(Self::on_submit_action))
             .on_action(cx.listener(Self::on_hide_action))
+            .on_action(cx.listener(Self::on_copy_selection))
             .on_action(cx.listener(Self::on_emergency_stop_action))
             .child(self.render_quick_header(cx))
             .child(body)
@@ -152,7 +153,7 @@ impl Launcher {
                     .px_1()
                     .cursor_pointer()
                     .on_mouse_down(MouseButton::Left, |_, window, _| {
-                        window.start_window_move();
+                        begin_window_move(window);
                     })
                     .child(
                         div()

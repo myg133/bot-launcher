@@ -18,7 +18,7 @@ impl Launcher {
     }
 }
 
-fn tool_detail_section(title: &str, text: &str) -> Div {
+fn tool_detail_section(id: String, title: &str, text: &str) -> Div {
     div()
         .flex()
         .flex_col()
@@ -46,7 +46,7 @@ fn tool_detail_section(title: &str, text: &str) -> Div {
                         .line_height(dp(16.))
                         .whitespace_normal()
                         .text_color(rgb(0xc8d1de))
-                        .child(text.to_string()),
+                        .child(selectable_text(id, text.to_string())),
                 ),
         )
 }
@@ -55,7 +55,7 @@ fn pretty_json(value: &Value) -> String {
     serde_json::to_string_pretty(value).unwrap_or_else(|_| value.to_string())
 }
 
-fn tool_detail_panel(event: &model::RunEventView) -> Div {
+fn tool_detail_panel(event: &model::RunEventView, key: &str) -> Div {
     let mut panel = div()
         .flex()
         .flex_col()
@@ -71,9 +71,14 @@ fn tool_detail_panel(event: &model::RunEventView) -> Div {
     if let Some(args) = event.args.as_ref().filter(|value| !value.is_null()) {
         has_detail = true;
         if let Some(command) = args.get("command").and_then(Value::as_str) {
-            panel = panel.child(tool_detail_section("执行命令", command));
+            panel = panel.child(tool_detail_section(
+                format!("{key}:command"),
+                "执行命令",
+                command,
+            ));
         }
         panel = panel.child(tool_detail_section(
+            format!("{key}:args"),
             if args.get("command").is_some() {
                 "完整参数"
             } else {
@@ -117,11 +122,19 @@ fn tool_detail_panel(event: &model::RunEventView) -> Div {
         } else {
             pretty_json(result)
         };
-        panel = panel.child(tool_detail_section("执行结果", &text));
+        panel = panel.child(tool_detail_section(
+            format!("{key}:result"),
+            "执行结果",
+            &text,
+        ));
     }
     if let Some(error) = event.error.as_ref().filter(|value| !value.is_null()) {
         has_detail = true;
-        panel = panel.child(tool_detail_section("错误", &pretty_json(error)));
+        panel = panel.child(tool_detail_section(
+            format!("{key}:error"),
+            "错误",
+            &pretty_json(error),
+        ));
     }
     if !has_detail {
         panel = panel.child(
@@ -157,7 +170,7 @@ fn attach_double_click_detail(
             .gap_1()
             .w_full()
             .child(row)
-            .child(tool_detail_panel(event))
+            .child(tool_detail_panel(event, &key))
     } else {
         div().w_full().child(row)
     }
@@ -417,7 +430,7 @@ pub(crate) fn task_status_color(status: &str) -> u32 {
     }
 }
 
-pub(crate) fn answer_bubble(text: String, streaming: bool) -> Div {
+pub(crate) fn answer_bubble(key: String, text: String, streaming: bool) -> Div {
     let rendered = if streaming {
         format!("{text}▍")
     } else {
@@ -437,7 +450,7 @@ pub(crate) fn answer_bubble(text: String, streaming: bool) -> Div {
                 .text_size(dp(13.))
                 .line_height(dp(19.))
                 .text_color(rgb(TEXT))
-                .child(rendered),
+                .child(selectable_text(key, rendered)),
         )
 }
 
@@ -678,7 +691,7 @@ pub(crate) fn usage_block(usage: &Value) -> Div {
     structured_block("用量", usage)
 }
 
-pub(crate) fn json_block(title: &str, value: &Value) -> Div {
+pub(crate) fn json_block(id: &str, title: &str, value: &Value) -> Div {
     let pretty = serde_json::to_string_pretty(value).unwrap_or_else(|_| value.to_string());
     div()
         .flex()
@@ -707,7 +720,7 @@ pub(crate) fn json_block(title: &str, value: &Value) -> Div {
                         .line_height(dp(16.))
                         .whitespace_normal()
                         .text_color(rgb(0xc8d1de))
-                        .child(pretty),
+                        .child(selectable_text(id, pretty)),
                 ),
         )
 }

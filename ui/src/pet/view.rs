@@ -101,7 +101,7 @@ impl PetView {
             self.press_origin = None;
             self.menu_open = false;
             self.drag_handled = true;
-            window.start_window_move();
+            crate::window_helpers::begin_pet_move(window);
         }
     }
 

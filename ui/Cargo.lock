@@ -3620,6 +3620,7 @@ dependencies = [
  "serde",
  "serde_json",
  "unicode-segmentation",
+ "x11rb",
 ]
 
 [[package]]

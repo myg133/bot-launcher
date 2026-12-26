@@ -30,7 +30,7 @@ impl Launcher {
                             .whitespace_normal()
                             .text_xs()
                             .text_color(rgb(DANGER))
-                            .child(error),
+                            .child(selectable_text("tasks-action-error", error)),
                     )
                     .child(action_button(
                         "dismiss-error",

@@ -147,7 +147,10 @@ impl Launcher {
                     .whitespace_normal()
                     .text_xs()
                     .text_color(rgb(TEXT))
-                    .child(args_text),
+                    .child(selectable_text(
+                        format!("approval-args-{}", approval.id),
+                        args_text,
+                    )),
             )
             .child(buttons);
         if let Some(tool) = foreground_tool.as_deref() {

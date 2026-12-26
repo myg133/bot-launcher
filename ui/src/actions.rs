@@ -1,6 +1,15 @@
 use super::*;
 
 impl Launcher {
+    pub(crate) fn on_copy_selection(
+        &mut self,
+        _: &CopySelection,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let _ = crate::selectable_text::copy_active_selection(cx);
+    }
+
     pub(crate) fn on_start_bot_chat(
         &mut self,
         bot_id: Option<String>,

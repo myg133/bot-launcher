@@ -449,6 +449,8 @@ impl TextInput {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 self.content[self.selected_range.clone()].to_string(),
             ));
+        } else {
+            let _ = crate::selectable_text::copy_active_selection(cx);
         }
     }
 

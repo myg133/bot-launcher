@@ -19,6 +19,7 @@ mod model;
 mod pet;
 mod quick;
 mod run_helpers;
+mod selectable_text;
 mod settings;
 mod theme;
 mod types;
@@ -35,6 +36,7 @@ use gpui::{
 };
 use gpui_platform::application;
 use input::TextInput;
+use selectable_text::selectable_text;
 use model::{
     EngineCapabilityInfo, Settings, SettingsPayload, ToolInfo, VisionPayload,
 };
@@ -52,7 +54,7 @@ pub(crate) use theme::*;
 pub(crate) use types::*;
 pub(crate) use window_helpers::*;
 
-actions!(pibot_launcher, [HideWindow, EmergencyStopComputer]);
+actions!(pibot_launcher, [HideWindow, EmergencyStopComputer, CopySelection]);
 
 struct Launcher {
     cmd_tx: Sender<Command>,
@@ -196,6 +198,7 @@ impl Render for Launcher {
             .track_focus(&self._focus_handle)
             .on_action(cx.listener(Self::on_submit_action))
             .on_action(cx.listener(Self::on_hide_action))
+            .on_action(cx.listener(Self::on_copy_selection))
             .on_action(cx.listener(Self::on_emergency_stop_action))
             .child(self.render_title_bar(cx))
             .child(
@@ -336,6 +339,8 @@ fn run_example(initial: LaunchOptions, control_listener: ipc::ControlListener) {
         cx.bind_keys([
             KeyBinding::new("escape", HideWindow, None),
             KeyBinding::new("ctrl-alt-shift-escape", EmergencyStopComputer, None),
+            KeyBinding::new("ctrl-c", CopySelection, None),
+            KeyBinding::new("cmd-c", CopySelection, None),
         ]);
 
         let bounds = Bounds::centered(None, size(px(width), px(height)), cx);

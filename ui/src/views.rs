@@ -28,7 +28,7 @@ impl Launcher {
                     .h_full()
                     .cursor_pointer()
                     .on_mouse_down(MouseButton::Left, |_, window, _| {
-                        window.start_window_move();
+                        begin_window_move(window);
                     })
                     .child(
                         div()

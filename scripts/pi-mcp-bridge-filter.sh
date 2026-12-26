@@ -20,8 +20,43 @@
 set -o pipefail
 umask 077
 
+resolve_pi() {
+  if [ -n "${PIBOT_PI_BIN:-}" ]; then
+    if command -v "${PIBOT_PI_BIN}" >/dev/null 2>&1; then
+      command -v "${PIBOT_PI_BIN}"
+      return 0
+    fi
+    if [ -x "${PIBOT_PI_BIN}" ]; then
+      printf '%s\n' "${PIBOT_PI_BIN}"
+      return 0
+    fi
+  fi
+  if command -v pi >/dev/null 2>&1; then
+    command -v pi
+    return 0
+  fi
+  for candidate in \
+    "${HOME}/.bun/bin/pi" \
+    "${HOME}/.local/bin/pi" \
+    "${HOME}/.local/share/pnpm/pi" \
+    "/usr/local/bin/pi" \
+    "/usr/bin/pi"; do
+    if [ -x "$candidate" ]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+PI_BIN="$(resolve_pi || true)"
+if [ -z "$PI_BIN" ]; then
+  echo "pi executable not found in PATH or common user bin directories" >&2
+  exit 127
+fi
+
 if [ "$#" -eq 1 ] && [ "$1" = "--version" ]; then
-  exec pi --version
+  exec "$PI_BIN" --version
 fi
 
 export MCP_DIRECT_TOOLS="${MCP_DIRECT_TOOLS:-platform}"
@@ -213,7 +248,7 @@ isolated_flags=(
 )
 
 if [ -n "$raw_file" ]; then
-  pi "${isolated_flags[@]}" "${args[@]}" | tee -a "$raw_file" | filter_json
+  "$PI_BIN" "${isolated_flags[@]}" "${args[@]}" | tee -a "$raw_file" | filter_json
 else
-  pi "${isolated_flags[@]}" "${args[@]}" | filter_json
+  "$PI_BIN" "${isolated_flags[@]}" "${args[@]}" | filter_json
 fi
