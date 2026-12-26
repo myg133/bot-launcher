@@ -182,6 +182,12 @@ impl Launcher {
                 cx.listener(Self::on_expand_click),
             ))
             .child(action_button(
+                "quick-quit",
+                "退出",
+                ButtonKind::Danger,
+                cx.listener(Self::on_quit_click),
+            ))
+            .child(action_button(
                 "quick-hide",
                 "×",
                 ButtonKind::Ghost,

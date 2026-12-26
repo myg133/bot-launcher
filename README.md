@@ -99,7 +99,7 @@ flowchart LR
 - 工具调用块：完整窗口的助手消息内每个工具调用以独立 block 展示（工具名、状态、命令/参数预览、结果/错误摘要），快捷气泡使用单行紧凑工具行（命令预览优先，错误优先并截断）；双击任意工具调用行可在原位展开/收起完整详情（执行命令、完整参数 JSON、stdout/stderr/exitCode 等完整结果与错误），不限于快捷或完整窗口。历史消息由 `messages[].events` 提供，运行中由 `latestRun.events` 提供；任务视图不再冒充工具执行日志。
 - 界面：
   - 单进程多窗口（主窗 `WM_CLASS = pibot-launcher`，桌宠窗口 `WM_CLASS = pibot-pet`）：完整窗口（680×460，可四边/四角手动调整大小，尺寸由设置 `ui.width`/`ui.height` 决定）与快捷对话气泡（宽度固定 420、高度由 `ui.quickHeight` 决定，默认 500，无侧栏/会话标题，可拖动上下边缘调整高度）；命令行 `--resident` 以隐藏主窗常驻并按 `ui.petEnabled` 创建/隐藏桌宠（监督器使用），`--quick`/`--full`/`--settings`/`--new-session`/`--session <id>` 选择初始状态；运行中通过本地控制 socket（默认 `$HOME/.cache/pibot-launcher.sock`，可由 `PIBOT_LAUNCHER_SOCKET` 覆盖，0600 权限；与 `XDG_RUNTIME_DIR` 无关，避免桌宠/热键进程环境差异）接收 `--ctl toggle-quick|show-quick|show-full|new-quick|show-settings|show-pet|hide-pet|toggle-pet|hide [--session <id>]`，复用同一 worker/会话与输入草稿；隐藏使用 i3 scratchpad（无 i3 时最小化），i3 旧 `move scratchpad` 规则启动后自动 reveal；完整窗口切回时恢复之前位置并按设置尺寸重建，快捷气泡按鼠标所在桌宠或最右默认桌宠上方锚定并自动夹紧到屏幕（桌宠关闭时固定锚定右下角默认桌宠位置，不跟随中心光标乱飘）；快捷窗激活 320ms 后才布置失焦收起，失焦后再延迟 220ms 并按激活 epoch 取消，避免热键触发瞬时失焦与 toggle 控制竞态，同时点击其他窗口仍自动收起。
-  - 快捷对话气泡模式：顶栏仅显示状态点 + 动态状态标签（「快捷对话 · 生成中 / 执行工具名 / 待审批 / 待回答 / 电脑已暂停 / 取消中」，不显示会话名）+「新对话 / 展开 / ×」，顶栏可拖动；消息区只渲染最近一轮（从最后一条 user 消息开始，含流式 provisional/思考/紧凑工具行/限长错误气泡），不是完整历史/会话管理；顶部依次复用审批卡（完整范围操作：`允许一次` / `本会话` / `本Bot` / `始终允许` / `拒绝`，敏感配置变更仅 `允许一次` / `拒绝`；多审批显示总数并在处理后自动显示下一项，不再需要「展开处理」）、`ask_user` 提问卡和电脑操作控制条，统一放在快捷滚动区；存在审批/提问/电脑确认时快捷区保持顶部，不随流式消息自动滚出视口；底部多行输入（3 行）`Enter` 发送、`Shift+Enter` 换行、`Ctrl+Enter` 也发送，活动 run 时发送按钮替换为「取消」；隐藏/Esc/切完整窗口/切快捷窗口不丢输入草稿，新会话/当前会话共用 worker。
+  - 快捷对话气泡模式：顶栏仅显示状态点 + 动态状态标签（「快捷对话 · 生成中 / 执行工具名 / 待审批 / 待回答 / 电脑已暂停 / 取消中」，不显示会话名）+「新对话 / 展开 / 退出 / ×」，顶栏可拖动；消息区只渲染最近一轮（从最后一条 user 消息开始，含流式 provisional/思考/紧凑工具行/限长错误气泡），不是完整历史/会话管理；顶部依次复用审批卡（完整范围操作：`允许一次` / `本会话` / `本Bot` / `始终允许` / `拒绝`，敏感配置变更仅 `允许一次` / `拒绝`；多审批显示总数并在处理后自动显示下一项，不再需要「展开处理」）、`ask_user` 提问卡和电脑操作控制条，统一放在快捷滚动区；存在审批/提问/电脑确认时快捷区保持顶部，不随流式消息自动滚出视口；底部多行输入（3 行）`Enter` 发送、`Shift+Enter` 换行、`Ctrl+Enter` 也发送，活动 run 时发送按钮替换为「取消」；隐藏/Esc/切完整窗口/切快捷窗口不丢输入草稿，新会话/当前会话共用 worker。
   - 左侧侧栏（会话列表上方为独立「任务」视图入口，显示当前选中会话标题与待审批数/子任务/计划进行中数量；下方为会话列表：新建、选择、活动指示；会话行右键菜单提供重命名（侧栏行内编辑，保存/取消）与删除（菜单内二次确认），聊天区不再显示会话标题/工作区头部，消息区整栏显示；中间聊天区按 chat 逻辑显示用户/助手消息气泡；每条助手消息在正文上方依次显示可折叠「思考过程」块和独立工具调用 blocks（折叠状态默认运行中展开、完成后折叠，点击切换）；流式回答从 `provisionalText` 解析结构化 JSON 增量并实时显示，`text`/`summary` 作为正常回答展示；聊天区不插入执行过程、运行状态卡片或原始 JSON 块；待审批时在顶部直接显示当前待审批卡（多审批显示总数与「任务」入口，处理后自动显示下一项）；底部多行输入与发送/取消；点击侧栏「任务」进入任务视图（再次点击或选择会话返回 chat），按当前选中会话动态展示真实任务数据：子任务（`tasks.parent_session_id`，标题/状态/执行 Bot/指令/结果/错误，支持取消和查看子会话）、群计划（`group_plans.session_id`，标题/状态/步骤/依赖图，支持运行/暂停/继续/取消/重试）、工作流计划、完整审批卡与本轮附加信息（结构化结果/错误详情/用量）；没有计划或子任务时提示发送消息后在此查看计划、子任务与用量。
   - 设置面板：引擎选择按 sidecar capabilities 动态渲染（已配置 + 自动发现 profile 引擎；显示 version/不可用原因/source/parser/modelSource/attachments/mcp，不可用引擎不可选，并支持「刷新引擎」）、单次运行超时（预设与范围校验）、沙箱模式（`auto`/`bwrap`/`seatbelt`/`adapter`/`off` 预设与网络防呆开关）、安全等级（只读 / 标准(推荐) / 工作区自动 / 完全访问(高风险) 四张卡片展示允许数/自动批准数/风险/MCP 策略，点击一键配置全部 130+ 能力；自定义时显示标记）、工具权限提供 MCP 权限三态（禁用/只读自动+变更审批/全部自动）与可折叠的 8 类权限覆盖（默认/自动/询问/拒绝），逐项工具覆盖默认折叠在「展开逐项工具权限（N 项）」按钮后（展开后每个工具提供互斥三态：`拒绝`/`允许`/`自动批准`，逐项编辑会切换为 `custom`；不再默认铺开 100+ 行）、界面（桌宠开关 `ui.petEnabled`（显示桌宠 / 关闭桌宠，默认开启）、0.9x/1.0x/1.15x/1.3x 缩放、主窗口尺寸预设与宽高 360–2400 / 240–1600 校验、临时窗口高度预设 360/500/680 与 240–1600 校验 `ui.quickHeight`）；模型覆盖、心跳/租约、热键与服务连接信息折叠在「高级设置」中，保存与重新读取并展示平台 400 错误（如 `INVALID_SETTINGS`）；任务视图「电脑操作应用规则」支持查看环境变量规则、禁止/仅允许指定应用与删除持久化规则；保存缩放/尺寸后立即调整窗口；保存时保留未在面板中展示的高级字段（providerId、categoryPermissions、sandbox.allowedDomains 等）。agent 通过 `settings_get/settings_update` 修改配置后，worker 定期刷新并在打开设置页时立即重新拉取，聊天视图自动应用新值；若设置页正在编辑则提示“重新读取”。
   - 聊天区：移除顶部会话标题/工作区头部，消息列表整栏显示；有等待审批时在聊天顶部直接显示当前待审批卡（多审批显示总数与「任务」入口，处理后自动显示下一项），并保留待回答/人工接管卡片、电脑操作控制条与底部输入区；待回答/人工接管时显示 ask_user 卡片（问题/选项按钮/自由文本输入/已完成并继续/跳过，单条可阻塞等待；窗口隐藏类失败会自动生成 handoff 卡片）；前台操作需要确认时显示统一审批卡“待审批 · 前台确认 · 工具”，参数含目标应用与原始参数，仅提供「允许一次 / 本会话允许 / 拒绝」并提示目标窗口前台操作；控制条在运行中显示暂停/停止/急停按钮：运行时显示「暂停 / 停止电脑操作 / 急停全部」，暂停后显示「继续电脑操作」状态；停止/急停后显示“已停止本任务的电脑操作（后续电脑工具调用将被拒绝）”。快捷键 `Ctrl+Alt+Shift+Esc`（窗口内）触发急停全部；`scripts/pibot-emergency-stop.sh` 与 `i3/pibot.conf` 的 `$mod+Control+Escape` 提供全局急停入口；侧栏「任务」视图显示“电脑操作步骤”证据列表（工具/动作、应用/窗口、状态、耗时、错误码与截图路径，最近 20 条）；workflow 会话的“工作流依赖图 · N 步”面板（横向步骤节点与箭头，按状态着色，显示运行中/待审批/完成/失败/取消及“需审批”标记）与完整审批卡（工具名、参数预览、会话；`允许一次/本会话/本Bot/始终允许/拒绝`）在侧栏「任务」视图展示；敏感配置变更（`settings_update` 涉及 policy/sandbox/模型或 Provider）只显示“允许一次/拒绝”并提示不会记住授权。
@@ -233,15 +233,18 @@ PiBot-<version>-<platform>-<arch>/
 
 ```bash
 ./pibot                 # 启动并常驻监督器（Linux/macOS），或启动托盘监督器（Windows pibot.exe）
+./pibot launch          # 启动监督器并打开完整窗口；已运行时直接激活窗口
 ./pibot status          # 查看 platformd / supervisor / ui（launcher+pet）状态
 ./pibot doctor          # 检查配置、二进制、目录、进程、日志与保留策略；--json 可机读
 ./pibot toggle-quick    # 快捷气泡（桌面热键/桌宠单击也走这里）
 ./pibot show-pet | hide-pet | toggle-pet  # 打开/关闭/切换桌宠（持久化 ui.petEnabled）
 ./pibot show-full       # 完整窗口
-./pibot stop            # 优雅停止 UI（launcher+pet）、platformd 与 sidecar
-./pibot install         # 写入 XDG autostart（Linux）或 HKCU Run（Windows）
+./pibot stop | quit | exit  # 完全退出：停止 UI（launcher+pet）、supervisor、platformd 与 sidecar
+./pibot install         # 安装应用菜单启动器与登录自启动（Linux：XDG；Windows：HKCU Run）
 ./pibot uninstall
 ```
+
+Linux 上 `pibot install` 会写入 `~/.local/share/applications/pibot-launcher.desktop` 与 `pibot.svg` 图标，应用菜单中搜索 **PiBot Launcher** 即可启动（已包含「快捷对话」「设置」「完全退出」右键动作）；`pibot uninstall` 会一并移除该启动器和图标。
 
 整个目录可整体复制迁移；`data/` 保存 SQLite、工作区、附件、笔记和设置，`config/` 不写本机绝对路径。升级时替换 `pibot`、`bin/`、`config/` 模板和脚本即可保留 `data/`；`SHA256SUMS` 可在解压后执行 `sha256sum -c SHA256SUMS`（或在 Windows PowerShell 中校验）。包内自带验证脚本：Linux 使用 `./scripts/verify-package.sh --root .`，Windows 使用 `powershell -ExecutionPolicy Bypass -File scripts\verify-package.ps1`（先在 Windows 主机生成含 `agent-sidecar.exe` 的正式包）；`scripts\verify-windows.ps1 -Exercise` 可启动/健康检查/切换/停止便携包，并输出托盘、快捷键、输入法、透明桌宠的人工核对清单。运行日志写入 `logs/`，默认单文件 5 MiB、保留 3 个轮转备份（`PIBOT_LOG_MAX_BYTES` 可覆盖）。
 
@@ -253,7 +256,7 @@ XFCE 集成：`pibot` 在 XFCE 会话启动/安装时自动把 `defaults.ui.hotk
 
 - `Enter`：完整窗口聊天输入框内换行（`Ctrl+Enter` 发送）；快捷气泡内 `Enter` 发送、`Shift+Enter` 换行（`Ctrl+Enter` 也发送）；`Shift+Enter` 在完整窗口作为普通输入处理。
 - `Ctrl/Cmd+A/C/V/X`：全选/复制/粘贴/剪切（同时绑定 Linux 的 `ctrl-*`）。
-- 桌宠与热键：单击桌宠或按 `$mod+Shift+p`（默认 `scripts/pibot-toggle.sh toggle-quick`）呼出/收起快捷气泡；双击桌宠打开完整窗口；右键桌宠菜单选择「新对话 / 完整窗口 / 设置 / 关闭桌宠」（关闭后可从完整窗口顶栏「显示桌宠」、设置页「界面 → 显示桌宠」或 `pibot show-pet` 重新开启）；快捷气泡顶栏可拖动并提供「新对话 / 展开 / ×」，失焦、`Esc` 或隐藏后保留未发送草稿。
+- 桌宠与热键：单击桌宠或按 `$mod+Shift+p`（默认 `scripts/pibot-toggle.sh toggle-quick`）呼出/收起快捷气泡；双击桌宠打开完整窗口；右键桌宠菜单选择「新对话 / 完整窗口 / 设置 / 关闭桌宠」（关闭后可从完整窗口顶栏「显示桌宠」、设置页「界面 → 显示桌宠」或 `pibot show-pet` 重新开启）；快捷气泡顶栏可拖动并提供「新对话 / 展开 / 退出 / ×」；完整窗口顶栏提供「隐藏」与红色「退出」。点击「退出」、`pibot stop`、`pibot quit`、`pibot exit` 或 Windows 托盘「退出 PiBot」都会完全退出 UI、supervisor、platformd 和 sidecar；失焦、`Esc` 或隐藏后保留未发送草稿。
 - 会话栏：`+ 新建` 创建会话；点击会话切换并聚焦输入框；右键会话行打开上下文菜单：`重命名` 在侧栏行内编辑（`保存` / `取消`，`Enter` 保存），`删除` 进入菜单内二次确认（`确认删除` / `取消`），活动 run 期间禁止删除；点击菜单外区域自动收起菜单。
 - 运行中：聊天底部 `取消` 或任务视图 `取消任务`，调用 `POST /api/runs/{id}/cancel`；完成态聊天显示助手答复，结构化输出/错误详情/用量在「任务」视图查看。
 - `Escape` 或标题栏 `隐藏`/快捷气泡 `×`：隐藏当前窗口（i3 scratchpad / 其他 X11 最小化）；快捷气泡失焦也自动收起；热键/单击桌宠再次唤起并聚焦输入。

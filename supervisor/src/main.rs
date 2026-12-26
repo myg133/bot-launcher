@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::process::Child;
 use std::time::{Duration, Instant};
 
-const HELP: &str = "PiBot Launcher supervisor\n\nUsage:\n  pibot [start] [--config PATH]     start resident supervisor, platformd and integrated UI/pet\n  pibot doctor [--json]             diagnose installation, services, logs and config\n  pibot toggle-quick [--session ID] toggle quick chat bubble\n  pibot show-quick | show-full | new-quick | show-settings | hide\n  pibot show-pet | hide-pet | toggle-pet\n  pibot quit                        ask launcher process to exit\n  pibot stop                        stop supervisor, platformd and integrated UI/pet\n  pibot status                      show service status\n  pibot install | uninstall         enable or disable login autostart\n  pibot --version";
+const HELP: &str = "PiBot Launcher supervisor\n\nUsage:\n  pibot [start] [--config PATH]     start resident supervisor, platformd and integrated UI/pet\n  pibot launch [--config PATH]      start supervisor or focus the full PiBot window\n  pibot doctor [--json]             diagnose installation, services, logs and config\n  pibot toggle-quick [--session ID] toggle quick chat bubble\n  pibot show-quick | show-full | new-quick | show-settings | hide\n  pibot show-pet | hide-pet | toggle-pet\n  pibot stop | quit | exit          stop supervisor, platformd and integrated UI/pet\n  pibot status                      show service status\n  pibot install | uninstall         install or remove login autostart and app launcher\n  pibot --version";
 
 fn run_supervisor(layout: &Layout) -> Result<(), String> {
     platform::reset_stop_flag();
@@ -86,6 +86,10 @@ fn run_supervisor(layout: &Layout) -> Result<(), String> {
                     service::log_line(layout, &format!("UI 已退出: {status}"));
                     ui_child = None;
                     platform::remove_pid(&layout.pid_file("ui"));
+                    if status.success() {
+                        service::log_line(layout, "UI 请求完整退出");
+                        break;
+                    }
                     ui_retry_at = Instant::now() + Duration::from_secs(1);
                 }
                 Ok(None) => {}
@@ -185,7 +189,8 @@ fn main() {
         .map(String::as_str);
     let result = match command {
         "start" | "run" | "supervise" => run_supervisor(&layout),
-        "stop" => service::stop_cli(&layout),
+        "launch" => service::launch_cli(&layout),
+        "stop" | "quit" | "exit" => service::stop_cli(&layout),
         "status" => {
             let code = service::status_cli(&layout);
             std::process::exit(code);
@@ -195,10 +200,9 @@ fn main() {
             std::process::exit(code);
         }
         "toggle-quick" | "toggle" | "show-quick" | "show-full" | "new-quick"
-        | "show-settings" | "show-pet" | "hide-pet" | "toggle-pet" | "hide" | "quit" | "exit" => {
+        | "show-settings" | "show-pet" | "hide-pet" | "toggle-pet" | "hide" => {
             let action = match command {
                 "toggle" => "toggle-quick",
-                "exit" => "quit",
                 other => other,
             };
             match service::run_launcher_action(&layout, action, session) {
@@ -211,6 +215,11 @@ fn main() {
             .and_then(|exe| {
                 let path = platform::install_autostart(&exe)?;
                 println!("autostart: {path}");
+                if let Some(path) =
+                    platform::install_desktop_launcher(&exe, &layout.config_path)?
+                {
+                    println!("desktop launcher: {path}");
+                }
                 if let Some(accelerator) =
                     platform::ensure_xfce_integration(&exe, &layout.config_path, &layout.hotkey)
                 {
@@ -221,7 +230,7 @@ fn main() {
                 }
                 Ok(())
             }),
-        "uninstall" => {
+        "uninstall" => (|| -> Result<(), String> {
             if let Ok(exe) = std::env::current_exe() {
                 if platform::remove_xfce_integration(
                     &exe,
@@ -231,6 +240,9 @@ fn main() {
                     println!("removed xfce shortcut");
                 }
             }
+            if let Some(path) = platform::uninstall_desktop_launcher()? {
+                println!("removed desktop launcher: {path}");
+            }
             platform::uninstall_autostart().map(|path| {
                 if let Some(path) = path {
                     println!("removed autostart: {path}");
@@ -238,7 +250,7 @@ fn main() {
                     println!("autostart not installed");
                 }
             })
-        }
+        })(),
         other => Err(format!("未知命令 {other}\n{HELP}")),
     };
     if let Err(error) = result {

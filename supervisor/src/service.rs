@@ -321,6 +321,34 @@ pub fn run_launcher_action(
     }
 }
 
+pub fn launch_cli(layout: &Layout) -> Result<(), String> {
+    layout.ensure_dirs()?;
+    let supervisor_alive = platform::read_pid(&layout.pid_file("supervisor"))
+        .is_some_and(platform::process_alive);
+    if !supervisor_alive {
+        let exe = std::env::current_exe()
+            .map_err(|error| format!("无法定位当前可执行文件: {error}"))?;
+        let args = vec![
+            "--config".to_string(),
+            layout.config_path.to_string_lossy().to_string(),
+            "start".to_string(),
+        ];
+        let child = spawn_logged(layout, &exe, &args, "supervisor-boot.log")?;
+        drop(child);
+    }
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while Instant::now() < deadline {
+        if health_ok(layout) && ui_running_from_pidfile(layout) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(150));
+    }
+    match run_launcher_action(layout, "show-full", None)? {
+        0 => Ok(()),
+        code => Err(format!("打开主窗口失败 (launcher exit {code})")),
+    }
+}
+
 pub fn quit_launcher(layout: &Layout) {
     let Ok(binary) = layout.launcher_bin() else {
         return;

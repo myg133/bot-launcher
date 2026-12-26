@@ -279,6 +279,16 @@ impl Launcher {
         self.hide_window(window, cx);
     }
 
+    pub(crate) fn on_quit_click(
+        &mut self,
+        _: &ClickEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.session_menu = None;
+        cx.quit();
+    }
+
     pub(crate) fn on_emergency_stop_action(
         &mut self,
         _: &EmergencyStopComputer,

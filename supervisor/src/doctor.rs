@@ -237,6 +237,17 @@ pub fn run_doctor(layout: &Layout, json_output: bool) -> i32 {
             log_files.join(", ")
         },
     });
+    #[cfg(not(windows))]
+    if let Some(path) = crate::platform::desktop_launcher_path() {
+        checks.push(if path.is_file() {
+            check("desktop-launcher", true, path.display().to_string())
+        } else {
+            warn(
+                "desktop-launcher",
+                format!("not installed ({}, run pibot install)", path.display()),
+            )
+        });
+    }
     checks.push(Check {
         name: "api-token",
         status: "ok",

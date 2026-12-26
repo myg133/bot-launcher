@@ -217,7 +217,6 @@ impl Launcher {
             _focus_handle: focus_handle,
         };
         if resident {
-            window.minimize_window();
             launcher.sync_worker_window_state();
         }
         launcher.reload_settings_on_next_snapshot = initial.show_settings;
@@ -782,11 +781,15 @@ impl Launcher {
         }
         if self.pending_minimize {
             self.pending_minimize = false;
-            window.minimize_window();
+            if self.hidden {
+                window.minimize_window();
+            }
         }
         if self.pending_activate {
             self.pending_activate = false;
-            window.activate_window();
+            if !self.hidden {
+                window.activate_window();
+            }
         }
         if self.pending_focus_input {
             self.pending_focus_input = false;
@@ -805,6 +808,7 @@ impl Launcher {
         if !self.hide_externally() {
             window.minimize_window();
         }
+        self.pending_activate = false;
         self.hidden = true;
         self.quick_activation_armed = false;
         self.quick_window_active = false;
@@ -818,6 +822,9 @@ impl Launcher {
     fn hide_externally(&self) -> bool {
         #[cfg(target_os = "linux")]
         {
+            if !ipc::i3_session() {
+                return false;
+            }
             std::process::Command::new("i3-msg")
                 .args(["-q", "[class=\"pibot-launcher\"] move scratchpad"])
                 .status()
@@ -842,6 +849,7 @@ impl Launcher {
     }
 
     fn reveal_if_hidden(&mut self) {
+        self.pending_minimize = false;
         if self.hidden {
             if !self.show_externally() {
                 self.pending_activate = true;
@@ -854,6 +862,16 @@ impl Launcher {
         self.pending_activate = true;
     }
 
+    fn reveal_from_control(&mut self) {
+        self.pending_minimize = false;
+        if self.hidden {
+            self.reveal_if_hidden();
+        } else {
+            let _ = self.show_externally();
+            self.pending_activate = true;
+        }
+    }
+
     fn hide_from_control(&mut self, cx: &mut Context<Self>) {
         if self.hidden {
             return;
@@ -861,6 +879,7 @@ impl Launcher {
         if !self.hide_externally() {
             self.pending_minimize = true;
         }
+        self.pending_activate = false;
         self.hidden = true;
         self.quick_activation_armed = false;
         self.quick_window_active = false;
@@ -958,37 +977,21 @@ impl Launcher {
             }
             ControlAction::ShowQuick => {
                 self.switch_to_quick(cx);
-                if self.hidden {
-                    self.reveal_if_hidden();
-                } else {
-                    self.pending_activate = true;
-                }
+                self.reveal_from_control();
             }
             ControlAction::ShowFull => {
                 self.switch_to_full(cx);
-                if self.hidden {
-                    self.reveal_if_hidden();
-                } else {
-                    self.pending_activate = true;
-                }
+                self.reveal_from_control();
             }
             ControlAction::NewQuick => {
                 self.switch_to_quick(cx);
-                if self.hidden {
-                    self.reveal_if_hidden();
-                } else {
-                    self.pending_activate = true;
-                }
+                self.reveal_from_control();
                 self.action_error = None;
                 let _ = self.cmd_tx.send(Command::NewSession);
             }
             ControlAction::ShowSettings => {
                 self.switch_to_full(cx);
-                if self.hidden {
-                    self.reveal_if_hidden();
-                } else {
-                    self.pending_activate = true;
-                }
+                self.reveal_from_control();
                 self.show_settings = true;
                 self.pending_focus_input = false;
                 self.reload_settings_on_next_snapshot = true;

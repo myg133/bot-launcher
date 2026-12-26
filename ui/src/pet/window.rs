@@ -76,9 +76,41 @@ pub(crate) fn prepare_xfce_desktop() {
 static XFCE_PET_WINDOWS: std::sync::LazyLock<std::sync::Mutex<HashSet<String>>> =
     std::sync::LazyLock::new(|| std::sync::Mutex::new(HashSet::new()));
 
+#[cfg(target_os = "linux")]
+fn active_window_id() -> Option<String> {
+    let output = Command::new("xdotool").arg("getactivewindow").output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let id = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    (!id.is_empty()).then_some(id)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn active_window_id() -> Option<String> {
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn visible_launcher_window_id() -> Option<String> {
+    let output = Command::new("xdotool")
+        .args(["search", "--onlyvisible", "--class", "^pibot-launcher$"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .map(str::to_string)
+}
+
 pub(crate) fn register_xfce_pet_window(
     target: (f32, f32),
     screen: (f32, f32, f32, f32),
+    previous_active: Option<String>,
 ) {
     #[cfg(target_os = "linux")]
     {
@@ -92,7 +124,7 @@ pub(crate) fn register_xfce_pet_window(
                 let mut chosen = None;
                 for _ in 0..30 {
                     let Ok(output) = Command::new("xdotool")
-                        .args(["search", "--onlyvisible", "--pid", &pid, "--class", "^pibot-pet$"])
+                        .args(["search", "--onlyvisible", "--class", "^pibot-pet$"])
                         .output()
                     else {
                         return;
@@ -101,6 +133,16 @@ pub(crate) fn register_xfce_pet_window(
                         .lines()
                         .map(str::trim)
                         .filter(|line| !line.is_empty())
+                        .filter(|id| {
+                            Command::new("xdotool")
+                                .args(["getwindowpid", id])
+                                .output()
+                                .ok()
+                                .is_some_and(|result| {
+                                    result.status.success()
+                                        && String::from_utf8_lossy(&result.stdout).trim() == pid
+                                })
+                        })
                         .map(str::to_string)
                         .collect();
                     let mut seen = XFCE_PET_WINDOWS
@@ -151,11 +193,38 @@ pub(crate) fn register_xfce_pet_window(
                     .stdout(Stdio::null())
                     .stderr(Stdio::null())
                     .status();
+                for _ in 0..4 {
+                    std::thread::sleep(Duration::from_millis(40));
+                    if active_window_id().as_deref() != Some(id.as_str()) {
+                        return;
+                    }
+                    if let Some(launcher) = visible_launcher_window_id() {
+                        let _ = Command::new("xdotool")
+                            .args(["windowactivate", &launcher])
+                            .stdin(Stdio::null())
+                            .stdout(Stdio::null())
+                            .stderr(Stdio::null())
+                            .status();
+                        return;
+                    }
+                    let Some(previous) = previous_active
+                        .as_deref()
+                        .filter(|previous| *previous != id.as_str())
+                    else {
+                        return;
+                    };
+                    let _ = Command::new("xdotool")
+                        .args(["windowactivate", previous])
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .status();
+                }
             });
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = (target, screen);
+        let _ = (target, screen, previous_active);
     }
 }
 
@@ -468,6 +537,7 @@ pub(crate) fn spawn_in_app(
                     let events = events_tx.clone();
                     let control = control_tx.clone();
                     let info = default_info.clone();
+                    let previous_active = active_window_id();
                     let opening = cx.open_window(
                         pet_window_options(default_position.0, default_position.1),
                         move |_, cx| {
@@ -480,7 +550,7 @@ pub(crate) fn spawn_in_app(
                         Ok(handle) => {
                             default_handle = Some(handle);
                             apply_view_info(handle, default_info.clone(), cx);
-                            register_xfce_pet_window(default_position, screen);
+                            register_xfce_pet_window(default_position, screen, previous_active);
                         }
                         Err(error) => {
                             eprintln!("pibot-pet: 无法创建默认桌宠窗口: {error:#}");
@@ -513,6 +583,7 @@ pub(crate) fn spawn_in_app(
                     let target = (x, y);
                     let events = events_tx.clone();
                     let control = control_tx.clone();
+                    let previous_active = active_window_id();
                     let opening = cx.open_window(pet_window_options(x, y), move |_, cx| {
                         cx.new(|cx| {
                             PetView::new(
@@ -530,7 +601,7 @@ pub(crate) fn spawn_in_app(
                                 entry.window = Some(handle);
                                 apply_view_info(handle, entry.info.clone(), cx);
                             }
-                            register_xfce_pet_window(target, screen);
+                            register_xfce_pet_window(target, screen, previous_active);
                         }
                         Err(error) => {
                             eprintln!("pibot-pet: 无法创建 {bot_id} 的桌宠窗口: {error:#}");

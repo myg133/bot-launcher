@@ -413,6 +413,14 @@ fn xdotool_output(args: &[&str]) -> Option<String> {
 }
 
 #[cfg(target_os = "linux")]
+pub(crate) fn i3_session() -> bool {
+    std::env::var("XDG_CURRENT_DESKTOP")
+        .map(|value| value.to_ascii_lowercase().contains("i3"))
+        .unwrap_or(false)
+        || std::env::var_os("I3SOCK").is_some_and(|value| !value.is_empty())
+}
+
+#[cfg(target_os = "linux")]
 fn launcher_window_id_visible() -> Option<String> {
     xdotool_output(&["search", "--onlyvisible", "--class", "^pibot-launcher$"])?
         .lines()
@@ -458,16 +466,24 @@ pub(crate) fn window_origin() -> Option<(i32, i32)> {
 
 #[cfg(target_os = "linux")]
 pub(crate) fn reveal_launcher_x11() -> bool {
-    if launcher_window_id_visible().is_some() {
+    if let Some(id) = launcher_window_id_visible() {
+        let _ = std::process::Command::new("xdotool")
+            .args(["windowraise", &id])
+            .status();
+        let _ = std::process::Command::new("xdotool")
+            .args(["windowactivate", &id])
+            .status();
         return true;
     }
-    let _ = std::process::Command::new("i3-msg")
-        .args(["-q", "[class=\"pibot-launcher\"] scratchpad show"])
-        .status();
-    for _ in 0..12 {
-        std::thread::sleep(std::time::Duration::from_millis(25));
-        if launcher_window_id_visible().is_some() {
-            return true;
+    if i3_session() {
+        let _ = std::process::Command::new("i3-msg")
+            .args(["-q", "[class=\"pibot-launcher\"] scratchpad show"])
+            .status();
+        for _ in 0..12 {
+            std::thread::sleep(std::time::Duration::from_millis(25));
+            if launcher_window_id_visible().is_some() {
+                return true;
+            }
         }
     }
     if let Some(id) = launcher_window_id_any() {
@@ -716,11 +732,12 @@ pub(crate) fn ensure_launcher_visible_on_start() {
                     if visible {
                         return;
                     }
-                    let shown = std::process::Command::new("i3-msg")
-                        .args(["-q", "[class=\"pibot-launcher\"] scratchpad show"])
-                        .status()
-                        .map(|status| status.success())
-                        .unwrap_or(false);
+                    let shown = i3_session()
+                        && std::process::Command::new("i3-msg")
+                            .args(["-q", "[class=\"pibot-launcher\"] scratchpad show"])
+                            .status()
+                            .map(|status| status.success())
+                            .unwrap_or(false);
                     if shown {
                         for _ in 0..10 {
                             std::thread::sleep(std::time::Duration::from_millis(30));
@@ -731,6 +748,8 @@ pub(crate) fn ensure_launcher_visible_on_start() {
                                 break;
                             }
                         }
+                    } else if !i3_session() && reveal_launcher_x11() {
+                        return;
                     }
                     std::thread::sleep(std::time::Duration::from_millis(100));
                 }

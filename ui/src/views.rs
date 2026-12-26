@@ -80,6 +80,12 @@ impl Launcher {
                 ButtonKind::Ghost,
                 cx.listener(Self::on_hide_click),
             ))
+            .child(action_button(
+                "title-quit",
+                "退出",
+                ButtonKind::Danger,
+                cx.listener(Self::on_quit_click),
+            ))
     }
 
     pub(crate) fn render_sidebar(&mut self, cx: &mut Context<Self>) -> Div {

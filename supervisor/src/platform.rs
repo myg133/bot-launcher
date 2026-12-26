@@ -406,6 +406,122 @@ pub fn uninstall_autostart() -> Result<Option<String>, String> {
     }
 }
 
+#[cfg(not(windows))]
+const PIBOT_ICON_SVG: &str = include_str!("../../assets/pibot.svg");
+
+#[cfg(not(windows))]
+fn xdg_data_home() -> Result<PathBuf, String> {
+    if let Some(value) = std::env::var_os("XDG_DATA_HOME") {
+        let path = PathBuf::from(value);
+        if !path.as_os_str().is_empty() {
+            return Ok(path);
+        }
+    }
+    let home = std::env::var("HOME")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| "缺少 HOME，无法确定应用启动器目录".to_string())?;
+    Ok(PathBuf::from(home).join(".local").join("share"))
+}
+
+#[cfg(not(windows))]
+fn desktop_quote(value: &str) -> String {
+    let escaped = value
+        .replace('%', "%%")
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"");
+    format!("\"{escaped}\"")
+}
+
+#[cfg(not(windows))]
+fn desktop_launcher_content(exe: &Path, config_path: &Path) -> String {
+    let exe = desktop_quote(&exe.to_string_lossy());
+    let config = desktop_quote(&config_path.to_string_lossy());
+    format!(
+        "[Desktop Entry]\n\
+Type=Application\n\
+Version=1.0\n\
+Name=PiBot Launcher\n\
+Name[zh_CN]=PiBot 启动器\n\
+Comment=Local AI desktop agent, quick chat and companion pet\n\
+Comment[zh_CN]=本地 AI 桌面助手、快捷对话与桌宠\n\
+Exec={exe} launch --config {config}\n\
+Icon=pibot\n\
+Terminal=false\n\
+StartupNotify=true\n\
+Categories=Utility;\n\
+Keywords=PiBot;AI;Agent;Chat;Bot;\n\
+Actions=Quick;Settings;Quit;\n\
+\n\
+[Desktop Action Quick]\n\
+Name=Quick Chat\n\
+Name[zh_CN]=快捷对话\n\
+Exec={exe} toggle-quick --config {config}\n\
+\n\
+[Desktop Action Settings]\n\
+Name=Settings\n\
+Name[zh_CN]=设置\n\
+Exec={exe} show-settings --config {config}\n\
+\n\
+[Desktop Action Quit]\n\
+Name=Quit PiBot\n\
+Name[zh_CN]=完全退出 PiBot\n\
+Exec={exe} stop --config {config}\n"
+    )
+}
+
+#[cfg(not(windows))]
+pub fn desktop_launcher_path() -> Option<PathBuf> {
+    xdg_data_home()
+        .ok()
+        .map(|base| base.join("applications").join("pibot-launcher.desktop"))
+}
+
+#[cfg(not(windows))]
+pub fn install_desktop_launcher(exe: &Path, config_path: &Path) -> Result<Option<String>, String> {
+    let base = xdg_data_home()?;
+    let applications = base.join("applications");
+    let icons = base.join("icons").join("hicolor").join("scalable").join("apps");
+    std::fs::create_dir_all(&applications)
+        .map_err(|error| format!("创建应用启动器目录失败: {error}"))?;
+    std::fs::create_dir_all(&icons)
+        .map_err(|error| format!("创建应用图标目录失败: {error}"))?;
+    let path = applications.join("pibot-launcher.desktop");
+    std::fs::write(&path, desktop_launcher_content(exe, config_path))
+        .map_err(|error| format!("写入应用启动器 {} 失败: {error}", path.display()))?;
+    std::fs::write(icons.join("pibot.svg"), PIBOT_ICON_SVG)
+        .map_err(|error| format!("写入应用图标失败: {error}"))?;
+    Ok(Some(path.display().to_string()))
+}
+
+#[cfg(windows)]
+pub fn install_desktop_launcher(_exe: &Path, _config_path: &Path) -> Result<Option<String>, String> {
+    Ok(None)
+}
+
+#[cfg(not(windows))]
+pub fn uninstall_desktop_launcher() -> Result<Option<String>, String> {
+    let base = xdg_data_home()?;
+    let path = base.join("applications").join("pibot-launcher.desktop");
+    let removed = if path.exists() {
+        std::fs::remove_file(&path)
+            .map_err(|error| format!("删除应用启动器 {} 失败: {error}", path.display()))?;
+        Some(path.display().to_string())
+    } else {
+        None
+    };
+    let icon = base.join("icons").join("hicolor").join("scalable").join("apps").join("pibot.svg");
+    if icon.exists() {
+        let _ = std::fs::remove_file(icon);
+    }
+    Ok(removed)
+}
+
+#[cfg(windows)]
+pub fn uninstall_desktop_launcher() -> Result<Option<String>, String> {
+    Ok(None)
+}
+
 #[cfg(windows)]
 fn wide(value: &str) -> Vec<u16> {
     value.encode_utf16().chain(std::iter::once(0)).collect()
@@ -544,4 +660,24 @@ pub fn remove_xfce_integration(
 #[cfg(not(target_os = "linux"))]
 pub fn ensure_xfce_compositing() -> bool {
     false
+}
+
+#[cfg(all(test, not(windows)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn desktop_launcher_entry_supports_launch_and_actions() {
+        let entry = desktop_launcher_content(
+            Path::new("/opt/Pi Bot/pibot"),
+            Path::new("/opt/Pi Bot/config.json"),
+        );
+        assert!(entry.contains(
+            "Exec=\"/opt/Pi Bot/pibot\" launch --config \"/opt/Pi Bot/config.json\""
+        ));
+        assert!(entry.contains("[Desktop Action Quick]"));
+        assert!(entry.contains("[Desktop Action Quit]"));
+        assert!(entry.contains("Icon=pibot"));
+        assert!(!entry.contains("pi-bot"));
+    }
 }
