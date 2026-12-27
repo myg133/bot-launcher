@@ -1,6 +1,6 @@
-# Pi Launcher 全量能力实现路线图
+# Bot Launcher 全量能力实现路线图
 
-目标：完整覆盖 `PIBOT_CAPABILITY_MATRIX.md` 中所有能力以及 `README.md` / `STATUS.md` / `SIDECAR_ADJUSTMENTS.md` 识别的平台缺口；保留单机、仅回环与 `agent_sidecar` 只读边界；跨平台/远程能力通过本地适配器或桩测试验证。
+目标：完整覆盖 `BOT_LAUNCHER_CAPABILITY_MATRIX.md` 中所有能力以及 `README.md` / `STATUS.md` / `SIDECAR_ADJUSTMENTS.md` 识别的平台缺口；保留单机、仅回环与 `agent_sidecar` 只读边界；跨平台/远程能力通过本地适配器或桩测试验证。
 
 验收命令：
 - `cargo check --offline`
@@ -8,7 +8,7 @@
 - `cargo check --manifest-path ui/Cargo.toml --offline`
 - `python3 e2e/test_platformd.py`
 - 相关 `./e2e/run-e2e.sh <scenario> <port>` 真实 sidecar E2E 场景
-- `PIBOT_CAPABILITY_MATRIX.md` 所有能力行状态为 `[x]`
+- `BOT_LAUNCHER_CAPABILITY_MATRIX.md` 所有能力行状态为 `[x]`
 
 ## Phase 0：路线图与基线
 
@@ -79,7 +79,7 @@
 - [x] 为每个新增能力补充确定性 `e2e/test_platformd.py` 测试并全部通过（32/32）
 - [x] 扩展/运行真实 sidecar E2E（现有 9 个场景全部 PASS）
 - [x] `cargo check --offline`、`cargo build --release --offline`、`cargo check --manifest-path ui/Cargo.toml --offline` 无错误
-- [x] 更新 `PIBOT_CAPABILITY_MATRIX.md` 所有能力行为 `[x]`，更新 `README.md` / `STATUS.md` / `SIDECAR_ADJUSTMENTS.md` / 示例配置
+- [x] 更新 `BOT_LAUNCHER_CAPABILITY_MATRIX.md` 所有能力行为 `[x]`，更新 `README.md` / `STATUS.md` / `SIDECAR_ADJUSTMENTS.md` / 示例配置
 - [x] 最终检查无未完成 TODO/占位/无意义 mock fallback（测试桩除外）
 
 ## Phase 9：长程任务与多 Bot 协同可靠性（已完成）
@@ -102,7 +102,7 @@
 
 ### 9.3 上下文与长程状态
 
-- [x] 工作区 plan/state 文件（`.pibot/plan.json`、`.pibot/state.json`、`.pibot/PLAN.md`）、步骤摘要与上下文压缩（单步摘要 500 字、注入总预算 3000 字、输出预览 1200 字），按阶段注入到首步与后续 workflow step
+- [x] 工作区 plan/state 文件（`.bot-launcher/plan.json`、`.bot-launcher/state.json`、`.bot-launcher/PLAN.md`）、步骤摘要与上下文压缩（单步摘要 500 字、注入总预算 3000 字、输出预览 1200 字），按阶段注入到首步与后续 workflow step
 - [x] 任务级预算/费用/循环上限与人工审批节点：会话创建支持 `taskPolicy`（`maxSteps`/`maxBudgetSeconds`/`maxCostMicros`/`requireApprovalSteps`/`approvalPrompt`），deadline/预算/成本上限随 run 持久化并在恢复/租约重试中保留；`maxSteps` 超限返回 `TASK_MAX_STEPS_EXCEEDED`；审批节点支持首步暂停（不派发）或后续步骤 `step_action=suspend`，批准后新 attempt 恢复、拒绝返回 `STEP_APPROVAL_DENIED`
 - [x] 长任务审计与恢复记录：`run/resumed`、`run/recovered`（lease_expired / step_approval_granted / SESSION_HISTORY_UNAVAILABLE）、`step_approval/requested`、`task/limit_exceeded`、`group_plan/cancelled|retried` 与工作区状态文件
 
@@ -117,10 +117,10 @@
 
 ## Phase 10：多系统适配（Linux / macOS / Windows，已完成主体）
 
-- [x] 平台抽象：`platform.rs` 提供 Linux/macOS/Windows/Wayland 识别、`PATH`+`PATHEXT` 可执行解析、默认 shell（`sh`/`zsh`/`cmd.exe`/`PIBOT_WINDOWS_SHELL`）、PTY 包装（`script`/`winpty`/`PIBOT_PTY_WRAPPER`）与带引号命令行拆分；`/healthz` 增加 `platform` 字段
-- [x] 沙箱跨系统：`off/auto/bwrap/seatbelt/adapter` 模式；Linux 保留 `bwrap`（支持 `PIBOT_BWRAP_CMD`）；macOS `sandbox-exec` seatbelt profile；Windows `cmd`/PowerShell 沙箱适配器；通用 `PIBOT_SANDBOX_ADAPTER_CMD` 与平台变量、stdin/stdout JSON 协议与 `SANDBOX_ADAPTER_FAILED` 诊断；`sandbox_adapters` 返回当前平台、原生能力与运行时
-- [x] 桌面与外部工具：`PIBOT_COMPUTER_ADAPTER_CMD` 协议（`screenshot/keys/pointer/ui_tree/ui_action/open_app/open_file`）；Wayland `grim` 截图回退；macOS/Windows 原生基础截图/按键/打开文件/应用；`open_file` 跨平台（`xdg-open`/`open`/`start`）；浏览器候选、Python/JS 运行时、MCP/技能/记忆/外部 Agent 与 sidecar 启动路径跨系统解析
-- [x] launcher 与脚本：`ui/Cargo.toml` 按 target 选择 GPUI 后端；`hide_window` 仅在 Linux 尝试 i3；路径展开支持 `~` 与 Windows 绝对路径；设置面板沙箱模式包含 `seatbelt`/`adapter`；`scripts/pibot-toggle.sh` 增加 macOS 回退与 Linux X11 `XMODIFIERS`/`XIM_SERVERS` 自动补全，新增 `scripts/pibot-daemon.ps1`/`scripts/pibot-toggle.ps1`；`i3/pibot.conf` 保持不变
+- [x] 平台抽象：`platform.rs` 提供 Linux/macOS/Windows/Wayland 识别、`PATH`+`PATHEXT` 可执行解析、默认 shell（`sh`/`zsh`/`cmd.exe`/`BOT_LAUNCHER_WINDOWS_SHELL`）、PTY 包装（`script`/`winpty`/`BOT_LAUNCHER_PTY_WRAPPER`）与带引号命令行拆分；`/healthz` 增加 `platform` 字段
+- [x] 沙箱跨系统：`off/auto/bwrap/seatbelt/adapter` 模式；Linux 保留 `bwrap`（支持 `BOT_LAUNCHER_BWRAP_CMD`）；macOS `sandbox-exec` seatbelt profile；Windows `cmd`/PowerShell 沙箱适配器；通用 `BOT_LAUNCHER_SANDBOX_ADAPTER_CMD` 与平台变量、stdin/stdout JSON 协议与 `SANDBOX_ADAPTER_FAILED` 诊断；`sandbox_adapters` 返回当前平台、原生能力与运行时
+- [x] 桌面与外部工具：`BOT_LAUNCHER_COMPUTER_ADAPTER_CMD` 协议（`screenshot/keys/pointer/ui_tree/ui_action/open_app/open_file`）；Wayland `grim` 截图回退；macOS/Windows 原生基础截图/按键/打开文件/应用；`open_file` 跨平台（`xdg-open`/`open`/`start`）；浏览器候选、Python/JS 运行时、MCP/技能/记忆/外部 Agent 与 sidecar 启动路径跨系统解析
+- [x] launcher 与脚本：`ui/Cargo.toml` 按 target 选择 GPUI 后端；`hide_window` 仅在 Linux 尝试 i3；路径展开支持 `~` 与 Windows 绝对路径；设置面板沙箱模式包含 `seatbelt`/`adapter`；`scripts/bot-launcher-toggle.sh` 增加 macOS 回退与 Linux X11 `XMODIFIERS`/`XIM_SERVERS` 自动补全，新增 `scripts/bot-launcher-daemon.ps1`/`scripts/bot-launcher-toggle.ps1`；`i3/bot-launcher.conf` 保持不变
 - [x] 验证与文档：Rust 单测 10/10、UI 单测 14/14、`e2e/test_platformd.py` 45/45（含跨 OS 沙箱/PTY/桌面适配器协议场景）；`cargo build --release --offline` 与 UI release 构建通过；README/STATUS 同步
 - [ ] 在真实 macOS 与 Windows 主机执行原生编译、桌面会话与安装脚本验证（当前环境仅 Linux x86_64，已完成纯函数、脚本生成与适配器协议/桩验证）
 

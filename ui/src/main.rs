@@ -54,7 +54,7 @@ pub(crate) use theme::*;
 pub(crate) use types::*;
 pub(crate) use window_helpers::*;
 
-actions!(pibot_launcher, [HideWindow, EmergencyStopComputer, CopySelection]);
+actions!(bot_launcher, [HideWindow, EmergencyStopComputer, CopySelection]);
 
 struct Launcher {
     cmd_tx: Sender<Command>,
@@ -350,12 +350,12 @@ fn run_example(initial: LaunchOptions, control_listener: ipc::ControlListener) {
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: Some(TitlebarOptions {
-                    title: Some("Pi Launcher".into()),
+                    title: Some("Bot Launcher".into()),
                     appears_transparent: true,
                     traffic_light_position: None,
                 }),
                 window_decorations: Some(WindowDecorations::Client),
-                app_id: Some("pibot-launcher".into()),
+                app_id: Some("bot-launcher-ui".into()),
                 is_movable: true,
                 is_resizable: true,
                 focus: !resident,
@@ -471,7 +471,7 @@ fn run_toggle_command(args: &[String]) -> i32 {
     let request = match ipc::control_request(action, session) {
         Ok(request) => request,
         Err(error) => {
-            eprintln!("pibot-launcher: {error}");
+            eprintln!("bot-launcher-ui: {error}");
             return 1;
         }
     };
@@ -485,7 +485,7 @@ fn run_toggle_command(args: &[String]) -> i32 {
     let exe = match std::env::current_exe() {
         Ok(exe) => exe,
         Err(error) => {
-            eprintln!("pibot-launcher: 无法定位自身可执行文件: {error}");
+            eprintln!("bot-launcher-ui: 无法定位自身可执行文件: {error}");
             return 1;
         }
     };
@@ -505,7 +505,7 @@ fn run_toggle_command(args: &[String]) -> i32 {
     match command.spawn() {
         Ok(_) => 0,
         Err(error) => {
-            eprintln!("pibot-launcher: 启动界面失败: {error}");
+            eprintln!("bot-launcher-ui: 启动界面失败: {error}");
             1
         }
     }
@@ -557,12 +557,12 @@ fn main() {
             Ok(request) => match ipc::send_control(&request) {
                 Ok(()) => 0,
                 Err(error) => {
-                    eprintln!("pibot-launcher: {error}");
+                    eprintln!("bot-launcher-ui: {error}");
                     1
                 }
             },
             Err(error) => {
-                eprintln!("pibot-launcher: {error}");
+                eprintln!("bot-launcher-ui: {error}");
                 1
             }
         };
@@ -589,17 +589,17 @@ fn main() {
             let request = match ipc::control_request(action, options.session_id) {
                 Ok(request) => request,
                 Err(error) => {
-                    eprintln!("pibot-launcher: {error}");
+                    eprintln!("bot-launcher-ui: {error}");
                     std::process::exit(1);
                 }
             };
             if let Err(error) = ipc::send_control(&request) {
-                eprintln!("pibot-launcher: {error}");
+                eprintln!("bot-launcher-ui: {error}");
                 std::process::exit(1);
             }
         }
         Err(error) => {
-            eprintln!("pibot-launcher: {error}");
+            eprintln!("bot-launcher-ui: {error}");
             std::process::exit(1);
         }
     }
@@ -806,7 +806,7 @@ mod tests {
     fn friendly_hub_choices_parse_models_and_bots() {
         let bots = json!({
             "bots": [
-                {"id": "pi", "name": "Pi"},
+                {"id": "pi", "name": "Bot"},
                 {"id": "old", "name": "旧 Bot", "archived": true},
                 {"id": "empty-name", "name": ""}
             ]
@@ -814,7 +814,7 @@ mod tests {
         assert_eq!(
             bot_choices(Some(&bots)),
             vec![
-                ("pi".to_string(), "Pi".to_string()),
+                ("pi".to_string(), "Bot".to_string()),
                 ("empty-name".to_string(), "empty-name".to_string())
             ]
         );

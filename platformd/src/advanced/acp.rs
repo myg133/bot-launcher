@@ -85,7 +85,7 @@ pub(super) async fn acp_request(
                         &json!({
                             "jsonrpc": "2.0",
                             "id": req_id,
-                            "error": {"code": -32601, "message": "method not supported by pibot client"}
+                            "error": {"code": -32601, "message": "method not supported by bot-launcher client"}
                         }),
                     )
                     .await;

@@ -22,7 +22,7 @@ type Ws = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
 fn browser_candidates() -> Vec<String> {
     let platform = crate::platform::current();
     let mut explicit: Option<String> = None;
-    if let Ok(binary) = std::env::var("PIBOT_BROWSER") {
+    if let Ok(binary) = std::env::var("BOT_LAUNCHER_BROWSER") {
         let trimmed = binary.trim();
         if !trimmed.is_empty() {
             explicit = Some(trimmed.to_string());
@@ -150,9 +150,9 @@ impl BrowserManager {
             .port();
         drop(listener);
 
-        let persistent = std::env::var("PIBOT_BROWSER_PROFILE").map(|v| !v.trim().is_empty()).unwrap_or(false)
-            || std::env::var("PIBOT_BROWSER_PERSIST").map(|v| v == "1").unwrap_or(false);
-        let profile_dir = if let Ok(custom) = std::env::var("PIBOT_BROWSER_PROFILE") {
+        let persistent = std::env::var("BOT_LAUNCHER_BROWSER_PROFILE").map(|v| !v.trim().is_empty()).unwrap_or(false)
+            || std::env::var("BOT_LAUNCHER_BROWSER_PERSIST").map(|v| v == "1").unwrap_or(false);
+        let profile_dir = if let Ok(custom) = std::env::var("BOT_LAUNCHER_BROWSER_PROFILE") {
             if !custom.trim().is_empty() {
                 PathBuf::from(custom)
             } else {
@@ -191,7 +191,7 @@ impl BrowserManager {
                 format!("--user-data-dir={}", profile_dir.display()),
                 "about:blank".to_string(),
             ];
-            if let Ok(extension) = std::env::var("PIBOT_BROWSER_EXTENSION") {
+            if let Ok(extension) = std::env::var("BOT_LAUNCHER_BROWSER_EXTENSION") {
                 let extension = extension.trim();
                 if !extension.is_empty() {
                     launch_args.retain(|arg| arg != "--disable-extensions");
@@ -220,7 +220,7 @@ impl BrowserManager {
         let Some(mut child) = child else {
             let _ = tokio::fs::remove_dir_all(&profile_dir).await;
             return Err(format!(
-                "未找到可用的 Chromium 浏览器（可设置 PIBOT_BROWSER）: {last_error}"
+                "未找到可用的 Chromium 浏览器（可设置 BOT_LAUNCHER_BROWSER）: {last_error}"
             ));
         };
 
@@ -339,7 +339,7 @@ impl BrowserManager {
             const nodes = Array.from(document.querySelectorAll(selector)).slice(0, 200);
             const elements = nodes.map((el, index) => {
                 const ref = String(index + 1);
-                el.setAttribute('data-pibot-ref', ref);
+                el.setAttribute('data-bot-launcher-ref', ref);
                 const rect = el.getBoundingClientRect();
                 const text = (el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('placeholder') || '')
                     .toString().replace(/\s+/g, ' ').trim().slice(0, 200);
@@ -838,7 +838,7 @@ fn resolve_target(
         (Some(_), Some(_)) => Err("ref 和 selector 只能提供一个".into()),
         (Some(reference), None) => {
             let escaped = css_escape(reference);
-            let css = format!("[data-pibot-ref=\"{escaped}\"]");
+            let css = format!("[data-bot-launcher-ref=\"{escaped}\"]");
             Ok((format!("ref={reference}"), css))
         }
         (None, Some(selector)) => Ok((format!("selector={selector}"), selector.to_string())),

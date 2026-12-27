@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 #[cfg(unix)]
 pub(crate) fn socket_path() -> PathBuf {
-    if let Ok(path) = std::env::var("PIBOT_LAUNCHER_SOCKET") {
+    if let Ok(path) = std::env::var("BOT_LAUNCHER_SOCKET") {
         if !path.trim().is_empty() {
             return PathBuf::from(path);
         }
@@ -14,7 +14,7 @@ pub(crate) fn socket_path() -> PathBuf {
         .filter(|value| !value.trim().is_empty())
         .map(|home| PathBuf::from(home).join(".cache"))
         .unwrap_or_else(std::env::temp_dir);
-    base.join("pibot-launcher.sock")
+    base.join("bot-launcher.sock")
 }
 
 #[cfg(unix)]
@@ -104,12 +104,12 @@ mod win32 {
     }
 
     pub fn pipe_name(sid: u32) -> Vec<u16> {
-        if let Ok(custom) = std::env::var("PIBOT_LAUNCHER_SOCKET") {
+        if let Ok(custom) = std::env::var("BOT_LAUNCHER_SOCKET") {
             if !custom.trim().is_empty() {
                 return wide(custom.trim());
             }
         }
-        wide(&format!(r"\\.\pipe\pibot-launcher-{sid}"))
+        wide(&format!(r"\\.\pipe\bot-launcher-ui-{sid}"))
     }
 }
 
@@ -167,7 +167,7 @@ pub(crate) fn claim_control_listener() -> Result<Option<ControlListener>, String
     #[cfg(windows)]
     {
         let sid = win32::session_id();
-        let mutex_name = win32::wide(&format!("Local\\pibot-launcher-{sid}"));
+        let mutex_name = win32::wide(&format!("Local\\bot-launcher-ui-{sid}"));
         let handle = unsafe {
             win32::CreateMutexW(std::ptr::null_mut(), 0, mutex_name.as_ptr())
         };
@@ -311,7 +311,7 @@ pub(crate) fn spawn_listener(listener: ControlListener, events: Sender<Event>) {
     use std::io::{BufRead, BufReader};
 
     let _ = std::thread::Builder::new()
-        .name("pibot-ctl".into())
+        .name("bot-launcher-ctl".into())
         .spawn(move || {
             for stream in listener.listener.incoming() {
                 let Ok(stream) = stream else {
@@ -334,7 +334,7 @@ pub(crate) fn spawn_listener(listener: ControlListener, events: Sender<Event>) {
     use std::ffi::c_void;
 
     let _ = std::thread::Builder::new()
-        .name("pibot-ctl".into())
+        .name("bot-launcher-ctl".into())
         .spawn(move || {
             loop {
                 let handle = unsafe {
@@ -358,7 +358,7 @@ pub(crate) fn spawn_listener(listener: ControlListener, events: Sender<Event>) {
                         std::thread::sleep(std::time::Duration::from_millis(20));
                         continue;
                     }
-                    eprintln!("pibot-launcher: 创建控制管道失败 (error {error})");
+                    eprintln!("bot-launcher-ui: 创建控制管道失败 (error {error})");
                     break;
                 }
                 let connected = unsafe {
@@ -422,7 +422,7 @@ pub(crate) fn i3_session() -> bool {
 
 #[cfg(target_os = "linux")]
 fn launcher_window_id_visible() -> Option<String> {
-    xdotool_output(&["search", "--onlyvisible", "--class", "^pibot-launcher$"])?
+    xdotool_output(&["search", "--onlyvisible", "--class", "^bot-launcher-ui$"])?
         .lines()
         .map(str::trim)
         .find(|line| !line.is_empty())
@@ -431,7 +431,7 @@ fn launcher_window_id_visible() -> Option<String> {
 
 #[cfg(target_os = "linux")]
 fn launcher_window_id_any() -> Option<String> {
-    xdotool_output(&["search", "--class", "^pibot-launcher$"])?
+    xdotool_output(&["search", "--class", "^bot-launcher-ui$"])?
         .lines()
         .map(str::trim)
         .find(|line| !line.is_empty())
@@ -477,7 +477,7 @@ pub(crate) fn reveal_launcher_x11() -> bool {
     }
     if i3_session() {
         let _ = std::process::Command::new("i3-msg")
-            .args(["-q", "[class=\"pibot-launcher\"] scratchpad show"])
+            .args(["-q", "[class=\"bot-launcher-ui\"] scratchpad show"])
             .status();
         for _ in 0..12 {
             std::thread::sleep(std::time::Duration::from_millis(25));
@@ -512,7 +512,7 @@ fn pet_bounds_at(cursor_x: i32, cursor_y: i32) -> Option<(i32, i32, i32, i32)> {
         "search",
         "--onlyvisible",
         "--class",
-        "^pibot-pet$",
+        "^bot-launcher-pet$",
     ])?;
     let mut fallback: Option<(i32, i32, i32, i32)> = None;
     for id in output.lines().map(str::trim).filter(|line| !line.is_empty()) {
@@ -655,7 +655,7 @@ pub(crate) fn schedule_window_geometry(
     {
         let quick = mode == WindowMode::Quick;
         let _ = std::thread::Builder::new()
-            .name("pibot-geometry".into())
+            .name("bot-launcher-geometry".into())
             .spawn(move || {
                 for _ in 0..20 {
                     std::thread::sleep(std::time::Duration::from_millis(40));
@@ -718,7 +718,7 @@ pub(crate) fn ensure_launcher_visible_on_start() {
     #[cfg(target_os = "linux")]
     {
         let _ = std::thread::Builder::new()
-            .name("pibot-reveal".into())
+            .name("bot-launcher-reveal".into())
             .spawn(|| {
                 std::thread::sleep(std::time::Duration::from_millis(250));
                 for _ in 0..10 {
@@ -726,7 +726,7 @@ pub(crate) fn ensure_launcher_visible_on_start() {
                         "search",
                         "--onlyvisible",
                         "--class",
-                        "^pibot-launcher$",
+                        "^bot-launcher-ui$",
                     ])
                     .is_some_and(|output| output.lines().any(|line| !line.trim().is_empty()));
                     if visible {
@@ -734,7 +734,7 @@ pub(crate) fn ensure_launcher_visible_on_start() {
                     }
                     let shown = i3_session()
                         && std::process::Command::new("i3-msg")
-                            .args(["-q", "[class=\"pibot-launcher\"] scratchpad show"])
+                            .args(["-q", "[class=\"bot-launcher-ui\"] scratchpad show"])
                             .status()
                             .map(|status| status.success())
                             .unwrap_or(false);

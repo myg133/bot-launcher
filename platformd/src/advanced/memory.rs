@@ -178,7 +178,7 @@ pub(super) async fn list_memory_relations(pool: &SqlitePool, memory_id: Option<&
 }
 
 pub(super) async fn extract_memory_candidates(text: &str) -> Vec<Value> {
-    if let Ok(command) = std::env::var("PIBOT_MEMORY_EXTRACT_COMMAND") {
+    if let Ok(command) = std::env::var("BOT_LAUNCHER_MEMORY_EXTRACT_COMMAND") {
         if !command.trim().is_empty() {
             if let Ok(launch) = crate::platform::default_shell_launch(&command) {
                 if let Ok(mut child) = tokio::process::Command::new(&launch.program)
@@ -435,7 +435,7 @@ pub(super) async fn extract_memory_handler(
         "ok": true,
         "candidates": candidates,
         "stored": stored,
-        "extractor": if std::env::var("PIBOT_MEMORY_EXTRACT_COMMAND").map(|v| !v.trim().is_empty()).unwrap_or(false) { "command" } else { "local" }
+        "extractor": if std::env::var("BOT_LAUNCHER_MEMORY_EXTRACT_COMMAND").map(|v| !v.trim().is_empty()).unwrap_or(false) { "command" } else { "local" }
     })))
 }
 

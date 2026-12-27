@@ -297,7 +297,7 @@ pub(super) async fn run() -> Result<(), String> {
     let local = listener
         .local_addr()
         .map_err(|e| format!("获取监听地址失败: {e}"))?;
-    println!("pibot-platformd listening on http://{local}");
+    println!("bot-launcherd listening on http://{local}");
     println!("callback url: {callback_url}");
     let shutdown_state = state.clone();
     let shutdown = async move {

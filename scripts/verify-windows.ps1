@@ -13,11 +13,11 @@ if ($PSVersionTable.PSVersion.Major -ge 6) {
 $scriptDir = $PSScriptRoot
 if (-not $Root) {
     $inside = Split-Path -Parent $scriptDir
-    if (Test-Path (Join-Path $inside "bin\pibot-platformd.exe")) {
+    if (Test-Path (Join-Path $inside "bin\bot-launcherd.exe")) {
         $Root = $inside
     } else {
         $repo = Split-Path -Parent $scriptDir
-        $candidate = Get-ChildItem -Path (Join-Path $repo "dist") -Directory -Filter "PiBot-*-windows-*" -ErrorAction SilentlyContinue |
+        $candidate = Get-ChildItem -Path (Join-Path $repo "dist") -Directory -Filter "BotLauncher-*-windows-*" -ErrorAction SilentlyContinue |
             Sort-Object LastWriteTime -Descending |
             Select-Object -First 1
         if ($candidate) { $Root = $candidate.FullName }
@@ -33,14 +33,14 @@ if (-not (Test-Path $verify)) {
 & $verify -Root $Root
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-$pibot = Join-Path $Root "pibot.exe"
-& $pibot doctor --json
-if ($LASTEXITCODE -ne 0) { throw "pibot doctor failed" }
+$botLauncher = Join-Path $Root "bot-launcher.exe"
+& $botLauncher doctor --json
+if ($LASTEXITCODE -ne 0) { throw "bot-launcher doctor failed" }
 
 if ($Exercise) {
     $started = $false
     try {
-        Start-Process -FilePath $pibot -ArgumentList @("start") -WindowStyle Hidden
+        Start-Process -FilePath $botLauncher -ArgumentList @("start") -WindowStyle Hidden
         $started = $true
         $online = $false
         for ($i = 0; $i -lt 60; $i++) {
@@ -52,23 +52,23 @@ if ($Exercise) {
             Start-Sleep -Milliseconds 500
         }
         if (-not $online) { throw "platformd did not become healthy" }
-        & $pibot status
-        if ($LASTEXITCODE -ne 0) { throw "pibot status failed" }
-        & $pibot doctor --json
-        if ($LASTEXITCODE -ne 0) { throw "pibot doctor failed after start" }
-        & $pibot toggle-quick
+        & $botLauncher status
+        if ($LASTEXITCODE -ne 0) { throw "bot-launcher status failed" }
+        & $botLauncher doctor --json
+        if ($LASTEXITCODE -ne 0) { throw "bot-launcher doctor failed after start" }
+        & $botLauncher toggle-quick
         Start-Sleep -Seconds 2
-        & $pibot hide
+        & $botLauncher hide
     } finally {
         if ($started) {
-            & $pibot stop | Out-Null
+            & $botLauncher stop | Out-Null
         }
     }
 }
 
 Write-Host ""
 Write-Host "Manual Windows checklist (not safely automatable in CI):"
-Write-Host "  1. pibot.exe start: tray icon appears, pet appears without black background."
+Write-Host "  1. bot-launcher.exe start: tray icon appears, pet appears without black background."
 Write-Host "  2. Global hotkey opens quick bubble; click pet opens quick; double click opens full."
 Write-Host "  3. Chinese IME composition works in quick and full input fields."
 Write-Host "  4. Window drag/resize, tray settings, and stop/restart preserve config/data."

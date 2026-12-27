@@ -68,8 +68,8 @@ pub async fn build_prompt(
     }
 
     let mut sections: Vec<String> = Vec::new();
-    let bot_name = bot.as_ref().map(|b| b.name.clone()).unwrap_or_else(|| "Pi".into());
-    sections.push(format!("你是 Pi Launcher 的本地 Bot「{bot_name}」。"));
+    let bot_name = bot.as_ref().map(|b| b.name.clone()).unwrap_or_else(|| "Bot".into());
+    sections.push(format!("你是 Bot Launcher 的本地 Bot「{bot_name}」。"));
     if let Some(bot) = &bot {
         if !bot.system_prompt.trim().is_empty() {
             sections.push(bot.system_prompt.clone());

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Download optional local ONNX demo models for pibot-visiond:
+# Download optional local ONNX demo models for bot-launcher-visiond:
 # - YOLOv8n / YOLO11n (COCO object detection, PyTorch-free Rust ONNX runtime)
 # - RF-DETR nano int8 (COCO object detection, Apache-2.0 model card)
 # - PP-OCRv4 mobile detection + recognition + Chinese/English dictionary (Apache-2.0)

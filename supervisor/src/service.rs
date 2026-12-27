@@ -11,7 +11,7 @@ const DEFAULT_LOG_MAX_BYTES: u64 = 5 * 1024 * 1024;
 const LOG_BACKUPS: usize = 3;
 
 fn log_max_bytes() -> u64 {
-    std::env::var("PIBOT_LOG_MAX_BYTES")
+    std::env::var("BOT_LAUNCHER_LOG_MAX_BYTES")
         .ok()
         .and_then(|value| value.trim().parse::<u64>().ok())
         .filter(|value| *value >= 1024)
@@ -176,8 +176,8 @@ fn spawn_logged(
     command
         .args(args)
         .current_dir(&layout.root)
-        .env("PIBOT_ROOT", &layout.root)
-        .env("PIBOT_URL", layout.base_url())
+        .env("BOT_LAUNCHER_ROOT", &layout.root)
+        .env("BOT_LAUNCHER_URL", layout.base_url())
         .stdin(Stdio::null())
         .stdout(Stdio::from(log))
         .stderr(Stdio::from(log_err));
@@ -274,8 +274,8 @@ fn send_launcher_ctl(
         .arg("--ctl")
         .arg(action)
         .current_dir(&layout.root)
-        .env("PIBOT_ROOT", &layout.root)
-        .env("PIBOT_URL", layout.base_url())
+        .env("BOT_LAUNCHER_ROOT", &layout.root)
+        .env("BOT_LAUNCHER_URL", layout.base_url())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -358,8 +358,8 @@ pub fn quit_launcher(layout: &Layout) {
         .arg("--ctl")
         .arg("quit")
         .current_dir(&layout.root)
-        .env("PIBOT_ROOT", &layout.root)
-        .env("PIBOT_URL", layout.base_url())
+        .env("BOT_LAUNCHER_ROOT", &layout.root)
+        .env("BOT_LAUNCHER_URL", layout.base_url())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -464,7 +464,7 @@ mod tests {
     #[test]
     fn rotates_large_logs_and_keeps_backups() {
         let dir = std::env::temp_dir().join(format!(
-            "pibot-log-test-{}-{}",
+            "bot-launcher-log-test-{}-{}",
             std::process::id(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)

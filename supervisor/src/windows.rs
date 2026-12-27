@@ -43,7 +43,7 @@ pub fn spawn_tray(layout: Layout) {
         return;
     }
     let _ = std::thread::Builder::new()
-        .name("pibot-tray".into())
+        .name("bot-launcher-tray".into())
         .spawn(|| unsafe {
             run_message_loop();
         });
@@ -88,7 +88,7 @@ unsafe fn show_menu(hwnd: HWND) {
     let settings = wide("设置");
     let pet = wide("切换桌宠");
     let data = wide("打开数据目录");
-    let exit = wide("退出 PiBot");
+    let exit = wide("退出 Bot Launcher");
     AppendMenuW(menu, MF_STRING, MENU_QUICK, quick.as_ptr());
     AppendMenuW(menu, MF_STRING, MENU_FULL, full.as_ptr());
     AppendMenuW(menu, MF_STRING, MENU_SETTINGS, settings.as_ptr());
@@ -146,8 +146,8 @@ unsafe extern "system" fn window_proc(
 }
 
 unsafe fn run_message_loop() {
-    let class_name = wide("PiBotTrayWindow");
-    let title = wide("PiBot");
+    let class_name = wide("BotLauncherTrayWindow");
+    let title = wide("BotLauncher");
     let hinstance = GetModuleHandleW(std::ptr::null());
     let icon = LoadIconW(std::ptr::null_mut(), IDI_APPLICATION);
     let window_class = WNDCLASSW {
@@ -202,7 +202,7 @@ unsafe fn run_message_loop() {
     icon_data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     icon_data.uCallbackMessage = TRAY_CALLBACK;
     icon_data.hIcon = icon;
-    for (index, value) in wide("PiBot Launcher").into_iter().take(127).enumerate() {
+    for (index, value) in wide("Bot Launcher").into_iter().take(127).enumerate() {
         icon_data.szTip[index] = value;
     }
     let icon_added = Shell_NotifyIconW(NIM_ADD, &icon_data) != 0;

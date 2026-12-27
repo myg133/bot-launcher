@@ -13,11 +13,11 @@ done
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 if [ -z "$ROOT" ]; then
-  if [ -f "$SCRIPT_DIR/../bin/pibot-platformd" ]; then
+  if [ -f "$SCRIPT_DIR/../bin/bot-launcherd" ]; then
     ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
   else
     ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-    ROOT="$(ls -1dt "$ROOT"/dist/PiBot-*-linux-* 2>/dev/null | while read -r candidate; do
+    ROOT="$(ls -1dt "$ROOT"/dist/BotLauncher-*-linux-* 2>/dev/null | while read -r candidate; do
       if [ -d "$candidate" ]; then
         printf '%s\n' "$candidate"
         break
@@ -31,13 +31,13 @@ fail() { echo "[fail] $*" >&2; exit 1; }
 ok() { echo "[ok] $*"; }
 
 required=(
-  pibot
+  bot-launcher
   VERSION
   BUILD-INFO.txt
   config/config.json
   config/sidecar.json
-  bin/pibot-platformd
-  bin/pibot-launcher
+  bin/bot-launcherd
+  bin/bot-launcher-ui
   SHA256SUMS
 )
 for file in "${required[@]}"; do
@@ -46,23 +46,23 @@ done
 if [ "$ALLOW_MISSING_SIDECAR" = "0" ]; then
   [ -f "$ROOT/bin/agent-sidecar" ] || fail "missing bin/agent-sidecar"
 fi
-if [ -f "$ROOT/bin/pibot-visiond" ]; then
-  ok "optional pibot-visiond included"
+if [ -f "$ROOT/bin/bot-launcher-visiond" ]; then
+  ok "optional bot-launcher-visiond included"
 fi
 if [ -d "$ROOT/models" ] && [ -n "$(ls -A "$ROOT/models" 2>/dev/null)" ]; then
   ok "optional models directory populated"
 fi
 
-if [ ! -x "$ROOT/pibot" ]; then
-  fail "pibot is not executable"
+if [ ! -x "$ROOT/bot-launcher" ]; then
+  fail "bot-launcher is not executable"
 fi
 (cd "$ROOT" && sha256sum -c SHA256SUMS >/dev/null) || fail "SHA256SUMS mismatch"
 ok "SHA256SUMS verified"
 version="$(cat "$ROOT/VERSION")"
-"$ROOT/pibot" --version | grep -q "$version" || fail "pibot --version does not match VERSION"
-ok "pibot --version = $version"
+"$ROOT/bot-launcher" --version | grep -q "$version" || fail "bot-launcher --version does not match VERSION"
+ok "bot-launcher --version = $version"
 if [ "$ALLOW_MISSING_SIDECAR" = "0" ]; then
-  "$ROOT/pibot" doctor --json >/dev/null || fail "pibot doctor reported failures"
-  ok "pibot doctor passed"
+  "$ROOT/bot-launcher" doctor --json >/dev/null || fail "bot-launcher doctor reported failures"
+  ok "bot-launcher doctor passed"
 fi
 echo "PASS package: $ROOT"

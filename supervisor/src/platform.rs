@@ -130,7 +130,7 @@ pub fn acquire_instance_lock(data_dir: &Path) -> Result<InstanceLock, LockError>
         use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS};
         use windows_sys::Win32::System::Threading::CreateMutexW;
         let _ = data_dir;
-        let name: Vec<u16> = "Local\\pibot-supervisor"
+        let name: Vec<u16> = "Local\\bot-launcher-supervisor"
             .encode_utf16()
             .chain(std::iter::once(0))
             .collect();
@@ -163,7 +163,7 @@ static STOP_EVENT: OnceLock<usize> = OnceLock::new();
 
 #[cfg(windows)]
 fn stop_event_name() -> Vec<u16> {
-    "Local\\pibot-supervisor-stop"
+    "Local\\bot-launcher-supervisor-stop"
         .encode_utf16()
         .chain(std::iter::once(0))
         .collect()
@@ -342,7 +342,7 @@ pub fn install_autostart(exe: &Path) -> Result<String, String> {
             return Err(format!("打开 Windows Run 注册表项失败 (error {rc})"));
         }
         let value = wide(&format!("\"{}\"", exe.display()));
-        let name = wide("PiBot");
+        let name = wide("BotLauncher");
         let rc = unsafe {
             RegSetValueExW(
                 key,
@@ -359,7 +359,7 @@ pub fn install_autostart(exe: &Path) -> Result<String, String> {
         if rc != ERROR_SUCCESS {
             return Err(format!("写入 Windows 自启动项失败 (error {rc})"));
         }
-        Ok("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\PiBot".to_string())
+        Ok("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\BotLauncher".to_string())
     }
     #[cfg(not(windows))]
     {
@@ -375,10 +375,10 @@ pub fn install_autostart(exe: &Path) -> Result<String, String> {
         let dir = base.join("autostart");
         std::fs::create_dir_all(&dir)
             .map_err(|error| format!("创建自启动目录失败: {error}"))?;
-        let path = dir.join("pibot.desktop");
+        let path = dir.join("bot-launcher.desktop");
         let escaped = exe.to_string_lossy().replace('"', "\\\"");
         let content = format!(
-            "[Desktop Entry]\nType=Application\nName=PiBot\nExec=\"{escaped}\" start\nX-GNOME-Autostart-enabled=true\nTerminal=false\n"
+            "[Desktop Entry]\nType=Application\nName=Bot Launcher\nExec=\"{escaped}\" start\nX-GNOME-Autostart-enabled=true\nTerminal=false\n"
         );
         std::fs::write(&path, content)
             .map_err(|error| format!("写入自启动文件 {} 失败: {error}", path.display()))?;
@@ -402,13 +402,13 @@ pub fn uninstall_autostart() -> Result<Option<String>, String> {
         if rc != ERROR_SUCCESS {
             return Err(format!("打开 Windows Run 注册表项失败 (error {rc})"));
         }
-        let name = wide("PiBot");
+        let name = wide("BotLauncher");
         let rc = unsafe { RegDeleteValueW(key, name.as_ptr()) };
         unsafe {
             RegCloseKey(key);
         }
         if rc == ERROR_SUCCESS {
-            return Ok(Some("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\PiBot".to_string()));
+            return Ok(Some("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\BotLauncher".to_string()));
         }
         if rc == ERROR_FILE_NOT_FOUND {
             return Ok(None);
@@ -426,7 +426,7 @@ pub fn uninstall_autostart() -> Result<Option<String>, String> {
             .filter(|value| !value.trim().is_empty())
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(home).join(".config"));
-        let path = base.join("autostart").join("pibot.desktop");
+        let path = base.join("autostart").join("bot-launcher.desktop");
         if path.exists() {
             std::fs::remove_file(&path)
                 .map_err(|error| format!("删除自启动文件 {} 失败: {error}", path.display()))?;
@@ -438,7 +438,7 @@ pub fn uninstall_autostart() -> Result<Option<String>, String> {
 }
 
 #[cfg(not(windows))]
-const PIBOT_ICON_SVG: &str = include_str!("../../assets/pibot.svg");
+const BOT_LAUNCHER_ICON_SVG: &str = include_str!("../../assets/bot-launcher.svg");
 
 #[cfg(not(windows))]
 fn xdg_data_home() -> Result<PathBuf, String> {
@@ -472,16 +472,16 @@ fn desktop_launcher_content(exe: &Path, config_path: &Path) -> String {
         "[Desktop Entry]\n\
 Type=Application\n\
 Version=1.0\n\
-Name=PiBot Launcher\n\
-Name[zh_CN]=PiBot 启动器\n\
+Name=Bot Launcher\n\
+Name[zh_CN]=Bot Launcher\n\
 Comment=Local AI desktop agent, quick chat and companion pet\n\
 Comment[zh_CN]=本地 AI 桌面助手、快捷对话与桌宠\n\
 Exec={exe} launch --config {config}\n\
-Icon=pibot\n\
+Icon=bot-launcher\n\
 Terminal=false\n\
 StartupNotify=true\n\
 Categories=Utility;\n\
-Keywords=PiBot;AI;Agent;Chat;Bot;\n\
+Keywords=BotLauncher;AI;Agent;Chat;Bot;\n\
 Actions=Quick;Settings;Quit;\n\
 \n\
 [Desktop Action Quick]\n\
@@ -495,8 +495,8 @@ Name[zh_CN]=设置\n\
 Exec={exe} show-settings --config {config}\n\
 \n\
 [Desktop Action Quit]\n\
-Name=Quit PiBot\n\
-Name[zh_CN]=完全退出 PiBot\n\
+Name=Quit Bot Launcher\n\
+Name[zh_CN]=完全退出 Bot Launcher\n\
 Exec={exe} stop --config {config}\n"
     )
 }
@@ -505,7 +505,7 @@ Exec={exe} stop --config {config}\n"
 pub fn desktop_launcher_path() -> Option<PathBuf> {
     xdg_data_home()
         .ok()
-        .map(|base| base.join("applications").join("pibot-launcher.desktop"))
+        .map(|base| base.join("applications").join("bot-launcher.desktop"))
 }
 
 #[cfg(not(windows))]
@@ -517,10 +517,10 @@ pub fn install_desktop_launcher(exe: &Path, config_path: &Path) -> Result<Option
         .map_err(|error| format!("创建应用启动器目录失败: {error}"))?;
     std::fs::create_dir_all(&icons)
         .map_err(|error| format!("创建应用图标目录失败: {error}"))?;
-    let path = applications.join("pibot-launcher.desktop");
+    let path = applications.join("bot-launcher.desktop");
     std::fs::write(&path, desktop_launcher_content(exe, config_path))
         .map_err(|error| format!("写入应用启动器 {} 失败: {error}", path.display()))?;
-    std::fs::write(icons.join("pibot.svg"), PIBOT_ICON_SVG)
+    std::fs::write(icons.join("bot-launcher.svg"), BOT_LAUNCHER_ICON_SVG)
         .map_err(|error| format!("写入应用图标失败: {error}"))?;
     Ok(Some(path.display().to_string()))
 }
@@ -533,7 +533,7 @@ pub fn install_desktop_launcher(_exe: &Path, _config_path: &Path) -> Result<Opti
 #[cfg(not(windows))]
 pub fn uninstall_desktop_launcher() -> Result<Option<String>, String> {
     let base = xdg_data_home()?;
-    let path = base.join("applications").join("pibot-launcher.desktop");
+    let path = base.join("applications").join("bot-launcher.desktop");
     let removed = if path.exists() {
         std::fs::remove_file(&path)
             .map_err(|error| format!("删除应用启动器 {} 失败: {error}", path.display()))?;
@@ -541,7 +541,7 @@ pub fn uninstall_desktop_launcher() -> Result<Option<String>, String> {
     } else {
         None
     };
-    let icon = base.join("icons").join("hicolor").join("scalable").join("apps").join("pibot.svg");
+    let icon = base.join("icons").join("hicolor").join("scalable").join("apps").join("bot-launcher.svg");
     if icon.exists() {
         let _ = std::fs::remove_file(icon);
     }
@@ -700,15 +700,15 @@ mod tests {
     #[test]
     fn desktop_launcher_entry_supports_launch_and_actions() {
         let entry = desktop_launcher_content(
-            Path::new("/opt/Pi Bot/pibot"),
-            Path::new("/opt/Pi Bot/config.json"),
+            Path::new("/opt/Bot Launcher/bot-launcher"),
+            Path::new("/opt/Bot Launcher/config.json"),
         );
         assert!(entry.contains(
-            "Exec=\"/opt/Pi Bot/pibot\" launch --config \"/opt/Pi Bot/config.json\""
+            "Exec=\"/opt/Bot Launcher/bot-launcher\" launch --config \"/opt/Bot Launcher/config.json\""
         ));
         assert!(entry.contains("[Desktop Action Quick]"));
         assert!(entry.contains("[Desktop Action Quit]"));
-        assert!(entry.contains("Icon=pibot"));
+        assert!(entry.contains("Icon=bot-launcher"));
         assert!(!entry.contains("pi-bot"));
     }
 }

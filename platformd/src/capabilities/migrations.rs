@@ -73,7 +73,7 @@ pub async fn migrate(pool: &SqlitePool) -> Result<(), sqlx::Error> {
         "INSERT OR IGNORE INTO bots(id, name, description, category, system_prompt, \
          thinking_level, avatar_color, permission_overrides, skills, quick_prompts, \
          builtin, archived, created_at, updated_at) \
-         VALUES('pi', 'Pi', '你的主 Bot，通用本地助手', 'chat', \
+         VALUES('pi', 'Bot', '你的主 Bot，通用本地助手', 'chat', \
          '你是一个严谨、务实的本地 AI 助手，帮助用户在自己的电脑上完成任务。先理解目标，再使用可用工具执行；涉及对外发送、删除、付款或无法撤销的操作时必须先确认。', \
          'medium', 'blue', '{}', '[]', '[]', 1, 0, ?, ?)",
     )
@@ -82,9 +82,14 @@ pub async fn migrate(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     .execute(pool)
     .await?;
     sqlx::query(
-        "UPDATE sessions SET bot_id = 'pi' WHERE bot_id IS NULL AND group_id IS NULL",
+         "UPDATE sessions SET bot_id = 'pi' WHERE bot_id IS NULL AND group_id IS NULL",
+     )
+     .execute(pool)
+     .await?;
+    sqlx::query(
+        "UPDATE bots SET name = 'Bot' WHERE id = 'pi' AND builtin = 1 AND name = 'Pi'",
     )
     .execute(pool)
     .await?;
-    Ok(())
-}
+     Ok(())
+ }

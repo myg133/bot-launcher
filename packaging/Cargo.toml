@@ -1,12 +1,12 @@
 [package]
-name = "pibot-pack"
+name = "bot-launcher-pack"
 version = "0.1.0"
 edition = "2021"
-description = "Portable bundle assembler for PiBot"
+description = "Portable bundle assembler for BotLauncher"
 license-file = "../LICENSE"
 
 [[bin]]
-name = "pibot-pack"
+name = "bot-launcher-pack"
 path = "src/main.rs"
 
 [dependencies]

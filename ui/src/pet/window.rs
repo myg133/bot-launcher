@@ -94,7 +94,7 @@ fn active_window_id() -> Option<String> {
 #[cfg(target_os = "linux")]
 fn visible_launcher_window_id() -> Option<String> {
     let output = Command::new("xdotool")
-        .args(["search", "--onlyvisible", "--class", "^pibot-launcher$"])
+        .args(["search", "--onlyvisible", "--class", "^bot-launcher-ui$"])
         .output()
         .ok()?;
     if !output.status.success() {
@@ -119,12 +119,12 @@ pub(crate) fn register_xfce_pet_window(
         }
         let pid = std::process::id().to_string();
         let _ = std::thread::Builder::new()
-            .name("pibot-pet-wm".into())
+            .name("bot-launcher-pet-wm".into())
             .spawn(move || {
                 let mut chosen = None;
                 for _ in 0..30 {
                     let Ok(output) = Command::new("xdotool")
-                        .args(["search", "--onlyvisible", "--class", "^pibot-pet$"])
+                        .args(["search", "--onlyvisible", "--class", "^bot-launcher-pet$"])
                         .output()
                     else {
                         return;
@@ -279,7 +279,7 @@ fn pet_window_options(x: f32, y: f32) -> WindowOptions {
         is_resizable: false,
         is_movable: true,
         window_background: WindowBackgroundAppearance::Transparent,
-        app_id: Some("pibot-pet".into()),
+        app_id: Some("bot-launcher-pet".into()),
         window_decorations: Some(WindowDecorations::Client),
         ..Default::default()
     }
@@ -553,7 +553,7 @@ pub(crate) fn spawn_in_app(
                             register_xfce_pet_window(default_position, screen, previous_active);
                         }
                         Err(error) => {
-                            eprintln!("pibot-pet: 无法创建默认桌宠窗口: {error:#}");
+                            eprintln!("bot-launcher-pet: 无法创建默认桌宠窗口: {error:#}");
                         }
                     }
                 }
@@ -604,7 +604,7 @@ pub(crate) fn spawn_in_app(
                             register_xfce_pet_window(target, screen, previous_active);
                         }
                         Err(error) => {
-                            eprintln!("pibot-pet: 无法创建 {bot_id} 的桌宠窗口: {error:#}");
+                            eprintln!("bot-launcher-pet: 无法创建 {bot_id} 的桌宠窗口: {error:#}");
                             tracked.remove(&bot_id);
                         }
                     }

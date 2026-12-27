@@ -110,7 +110,7 @@ pub fn spawn(
     events: Sender<Event>,
 ) -> thread::JoinHandle<()> {
     thread::Builder::new()
-        .name("pibot-http".into())
+        .name("bot-launcher-http".into())
         .spawn(move || {
             let mut worker = Worker {
                 base,

@@ -295,7 +295,7 @@ pub async fn ask_user_blocking(
             true,
         )
     })?;
-    let timeout_secs = std::env::var("PIBOT_USER_QUESTION_TIMEOUT_SECS")
+    let timeout_secs = std::env::var("BOT_LAUNCHER_USER_QUESTION_TIMEOUT_SECS")
         .ok()
         .and_then(|value| value.trim().parse::<u64>().ok())
         .unwrap_or(600)

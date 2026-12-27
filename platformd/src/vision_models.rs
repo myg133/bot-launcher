@@ -4,8 +4,8 @@
 //! `settings.vision.models`. Turning the switch on (with `autoInstall=true`)
 //! or calling `POST /api/vision/models/{id}/install` downloads weights below
 //! the 500 MiB budget, verifies SHA-256, and installs them under
-//! `dataDir/vision-models/<id>/`. `platformd` then configures `pibot-visiond`
-//! automatically without requiring `PIBOT_VISION_DETECTOR_CMD`.
+//! `dataDir/vision-models/<id>/`. `platformd` then configures `bot-launcher-visiond`
+//! automatically without requiring `BOT_LAUNCHER_VISION_DETECTOR_CMD`.
 
 use crate::config::{ConfigFile, VisionSettings};
 use crate::crypto::sha256_hex;
@@ -243,13 +243,13 @@ fn env_path(name: &str) -> Option<PathBuf> {
 
 impl VisionModelManager {
     pub fn new(cfg: &ConfigFile, http: Client) -> Self {
-        let worker_binary = env_path("PIBOT_VISION_WORKER_BINARY")
+        let worker_binary = env_path("BOT_LAUNCHER_VISION_WORKER_BINARY")
             .or_else(|| cfg.vision.worker_binary.clone())
-            .unwrap_or_else(|| cfg.config_dir.join("visiond").join("target").join("release").join("pibot-visiond"));
-        let model_dir = env_path("PIBOT_VISION_MODEL_DIR")
+            .unwrap_or_else(|| cfg.config_dir.join("visiond").join("target").join("release").join("bot-launcher-visiond"));
+        let model_dir = env_path("BOT_LAUNCHER_VISION_MODEL_DIR")
             .or_else(|| cfg.vision.model_dir.clone())
             .unwrap_or_else(|| cfg.data_dir.join("vision-models"));
-        let cache_dir = env_path("PIBOT_VISION_MODEL_CACHE")
+        let cache_dir = env_path("BOT_LAUNCHER_VISION_MODEL_CACHE")
             .or_else(|| cfg.vision.cache_dir.clone())
             .unwrap_or_else(|| cfg.config_dir.join(".cache").join("vision-models"));
         Self {
@@ -673,7 +673,7 @@ impl VisionModelManager {
 }
 
 fn resolve_download_url(url: &str) -> String {
-    if let Ok(mirror) = std::env::var("PIBOT_VISION_HF_MIRROR") {
+    if let Ok(mirror) = std::env::var("BOT_LAUNCHER_VISION_HF_MIRROR") {
         let mirror = mirror.trim().trim_end_matches('/');
         if !mirror.is_empty() {
             if let Some(rest) = url.strip_prefix("https://huggingface.co") {

@@ -64,12 +64,12 @@ pub fn request(
     path: &str,
     body: Option<&Value>,
 ) -> Result<Value, ApiError> {
-    let token = std::env::var("PIBOT_API_TOKEN").ok();
+    let token = std::env::var("BOT_LAUNCHER_API_TOKEN").ok();
     request_with_token(base, method, path, body, token.as_deref())
 }
 
 /// Same as `request`, with an explicit optional bearer token. The launcher
-/// reads `PIBOT_API_TOKEN` from its environment; callers/tests can pass one
+/// reads `BOT_LAUNCHER_API_TOKEN` from its environment; callers/tests can pass one
 /// directly without mutating global process state.
 pub fn request_with_token(
     base: &str,
@@ -84,7 +84,7 @@ pub fn request_with_token(
             return Err(ApiError {
                 status: 0,
                 code: "BAD_TOKEN".into(),
-                message: "PIBOT_API_TOKEN 含有非法换行符".into(),
+                message: "BOT_LAUNCHER_API_TOKEN 含有非法换行符".into(),
             });
         }
     }

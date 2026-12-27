@@ -1,8 +1,8 @@
 [package]
-name = "pibot-platformd"
+name = "bot-launcherd"
 version = "0.1.0"
 edition = "2021"
-description = "Local platform daemon for the Pi Bot lightweight launcher"
+description = "Local platform daemon for the Bot Launcher lightweight launcher"
 license-file = "../LICENSE"
 
 [dependencies]

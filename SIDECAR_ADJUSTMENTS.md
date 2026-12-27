@@ -49,10 +49,10 @@
 
 ---
 
-## P2（可选）：为本地 Pi Bot 模式提供无回调地址的事件流 + 回执端点
+## P2（可选）：为本地 Bot Launcher 模式提供无回调地址的事件流 + 回执端点
 
 ### 动机
-platformd 当前为了承接回调必须实现 `/internal/callbacks`、Bearer 校验、`callbacks` 幂等表与全局回调锁。对单机 Pi launcher（platformd 自己拉起 sidecar）而言，回调 HTTP 服务是额外暴露面与复杂度。
+platformd 当前为了承接回调必须实现 `/internal/callbacks`、Bearer 校验、`callbacks` 幂等表与全局回调锁。对单机 Bot Launcher（platformd 自己拉起 sidecar）而言，回调 HTTP 服务是额外暴露面与复杂度。
 `events.md` 已把 `turn / step_completed / tool_call / settled` 的载体写成“回调 / SSE”，但 Rust sidecar 当前只有回调实现，没有 SSE/轮询端点（路由见 `crates/server/src/lib.rs:1817-1832`）。
 
 ### 建议设计（可选、默认关闭）

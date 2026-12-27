@@ -79,7 +79,7 @@ def main() -> int:
             {
                 "protocolVersion": "2024-11-05",
                 "capabilities": {},
-                "clientInfo": {"name": "pibot-e2e-mcp-probe", "version": "0.1"},
+                "clientInfo": {"name": "bot-launcher-e2e-mcp-probe", "version": "0.1"},
             },
         )
         notify("notifications/initialized")

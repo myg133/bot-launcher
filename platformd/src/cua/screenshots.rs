@@ -5,7 +5,7 @@ use std::path::{Component, Path as FsPath, PathBuf};
 use std::time::Duration;
 
 pub fn screenshot_retention_secs() -> i64 {
-    std::env::var("PIBOT_SCREENSHOT_RETENTION_SECS")
+    std::env::var("BOT_LAUNCHER_SCREENSHOT_RETENTION_SECS")
         .ok()
         .and_then(|raw| raw.trim().parse::<i64>().ok())
         .filter(|seconds| *seconds >= 60)

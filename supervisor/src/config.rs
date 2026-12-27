@@ -22,12 +22,12 @@ impl Layout {
             .parent()
             .map(Path::to_path_buf)
             .unwrap_or_else(|| PathBuf::from("."));
-        let root = env_nonempty("PIBOT_ROOT")
+        let root = env_nonempty("BOT_LAUNCHER_ROOT")
             .map(PathBuf::from)
             .unwrap_or_else(|| detect_root(&exe_dir));
         let config_path = if let Some(path) = config_arg {
             path.to_path_buf()
-        } else if let Some(path) = env_nonempty("PIBOT_CONFIG") {
+        } else if let Some(path) = env_nonempty("BOT_LAUNCHER_CONFIG") {
             PathBuf::from(path)
         } else if root.join("config").join("config.json").is_file() {
             root.join("config").join("config.json")
@@ -105,13 +105,13 @@ impl Layout {
     }
 
     pub fn platformd_bin(&self) -> Result<PathBuf, String> {
-        self.resolve_bin("pibot-platformd", "PIBOT_PLATFORMD_BIN", false)
-            .ok_or_else(|| "未找到 pibot-platformd 可执行文件（bin/ 或开发构建目录）".to_string())
+        self.resolve_bin("bot-launcherd", "BOT_LAUNCHERD_BIN", false)
+            .ok_or_else(|| "未找到 bot-launcherd 可执行文件（bin/ 或开发构建目录）".to_string())
     }
 
     pub fn launcher_bin(&self) -> Result<PathBuf, String> {
-        self.resolve_bin("pibot-launcher", "PIBOT_LAUNCHER_BIN", true)
-            .ok_or_else(|| "未找到 pibot-launcher 可执行文件（bin/ 或开发构建目录）".to_string())
+        self.resolve_bin("bot-launcher-ui", "BOT_LAUNCHER_UI_BIN", true)
+            .ok_or_else(|| "未找到 bot-launcher-ui 可执行文件（bin/ 或开发构建目录）".to_string())
     }
 
     pub fn ensure_dirs(&self) -> Result<(), String> {

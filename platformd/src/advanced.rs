@@ -1,4 +1,4 @@
-//! Extended platform capabilities (full PiBot capability suite).
+//! Extended platform capabilities (full BotLauncher capability suite).
 //!
 //! This module owns the additional schemas, tools, HTTP routes and schedulers
 //! introduced by the phased roadmap. Existing core behavior stays in main.rs.

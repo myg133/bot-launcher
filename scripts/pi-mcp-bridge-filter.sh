@@ -21,13 +21,13 @@ set -o pipefail
 umask 077
 
 resolve_pi() {
-  if [ -n "${PIBOT_PI_BIN:-}" ]; then
-    if command -v "${PIBOT_PI_BIN}" >/dev/null 2>&1; then
-      command -v "${PIBOT_PI_BIN}"
+  if [ -n "${BOT_LAUNCHER_PI_BIN:-}" ]; then
+    if command -v "${BOT_LAUNCHER_PI_BIN}" >/dev/null 2>&1; then
+      command -v "${BOT_LAUNCHER_PI_BIN}"
       return 0
     fi
-    if [ -x "${PIBOT_PI_BIN}" ]; then
-      printf '%s\n' "${PIBOT_PI_BIN}"
+    if [ -x "${BOT_LAUNCHER_PI_BIN}" ]; then
+      printf '%s\n' "${BOT_LAUNCHER_PI_BIN}"
       return 0
     fi
   fi
@@ -63,7 +63,7 @@ export MCP_DIRECT_TOOLS="${MCP_DIRECT_TOOLS:-platform}"
 export PI_MCP_CONFIG_MODE="exclusive"
 
 src_agent="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"
-adapter="${PIBOT_PI_MCP_ADAPTER:-}"
+adapter="${BOT_LAUNCHER_PI_MCP_ADAPTER:-}"
 if [ -z "$adapter" ]; then
   for candidate in \
     "$src_agent/npm/node_modules/pi-mcp-adapter/index.ts" \
@@ -75,7 +75,7 @@ if [ -z "$adapter" ]; then
   done
 fi
 if [ -z "$adapter" ] || [ ! -f "$adapter" ]; then
-  echo "pi-mcp-adapter not found; set PIBOT_PI_MCP_ADAPTER to its index.ts" >&2
+  echo "pi-mcp-adapter not found; set BOT_LAUNCHER_PI_MCP_ADAPTER to its index.ts" >&2
   exit 127
 fi
 
@@ -159,19 +159,19 @@ done
 args=("${filtered[@]}")
 
 dynamic_upstream=0
-if [ -n "${PIBOT_BASE_URL:-}" ] || [ -n "${PIBOT_MODEL_TOKEN:-}" ]; then
-  if [ -z "${PIBOT_BASE_URL:-}" ] || [ -z "${PIBOT_MODEL_TOKEN:-}" ] || [ -z "${PIBOT_MODEL_ID:-}" ]; then
+if [ -n "${BOT_LAUNCHER_BASE_URL:-}" ] || [ -n "${BOT_LAUNCHER_MODEL_TOKEN:-}" ]; then
+  if [ -z "${BOT_LAUNCHER_BASE_URL:-}" ] || [ -z "${BOT_LAUNCHER_MODEL_TOKEN:-}" ] || [ -z "${BOT_LAUNCHER_MODEL_ID:-}" ]; then
     echo "上游配置不完整：Base URL、模型 ID、API Key（Token 环境变量/密钥）都必填" >&2
     exit 2
   fi
   dynamic_upstream=1
 fi
 
-if [ -n "${PIBOT_MODEL_ID:-}" ]; then
+if [ -n "${BOT_LAUNCHER_MODEL_ID:-}" ]; then
   if [ "$dynamic_upstream" = 1 ]; then
-    args=(--provider pibot-upstream --model "$PIBOT_MODEL_ID" "${args[@]}")
+    args=(--provider bot-launcher-upstream --model "$BOT_LAUNCHER_MODEL_ID" "${args[@]}")
   else
-    args=(--model "$PIBOT_MODEL_ID" "${args[@]}")
+    args=(--model "$BOT_LAUNCHER_MODEL_ID" "${args[@]}")
   fi
 fi
 
@@ -191,7 +191,7 @@ if [ -n "$raw_run_dir" ]; then
   rm -rf "$iso_dir"
   mkdir -p "$iso_dir"
 else
-  iso_dir="$(mktemp -d "${TMPDIR:-/tmp}/pibot-pi-agent.XXXXXX")"
+  iso_dir="$(mktemp -d "${TMPDIR:-/tmp}/bot-launcher-pi-agent.XXXXXX")"
 fi
 trap 'rm -rf "$iso_dir"' EXIT
 mkdir -p "$iso_dir"
@@ -208,10 +208,10 @@ write_upstream_models() {
   local filter='
     (if (.providers? | type) == "object" then . else {providers:{}} end)
     | .providers[$pid] = {
-        name: "PiBot Upstream",
+        name: "Bot Launcher Upstream",
         baseUrl: $base,
         api: "openai-completions",
-        apiKey: "$PIBOT_MODEL_TOKEN",
+        apiKey: "$BOT_LAUNCHER_MODEL_TOKEN",
         models: [{
           id: $model,
           name: $model,
@@ -220,9 +220,9 @@ write_upstream_models() {
       }
   '
   if [ -n "$source" ] && [ -f "$source" ]; then
-    jq --arg base "$PIBOT_BASE_URL" --arg model "$PIBOT_MODEL_ID" --arg pid "pibot-upstream" "$filter" "$source" > "$output"
+    jq --arg base "$BOT_LAUNCHER_BASE_URL" --arg model "$BOT_LAUNCHER_MODEL_ID" --arg pid "bot-launcher-upstream" "$filter" "$source" > "$output"
   else
-    jq -n --arg base "$PIBOT_BASE_URL" --arg model "$PIBOT_MODEL_ID" --arg pid "pibot-upstream" "$filter" > "$output"
+    jq -n --arg base "$BOT_LAUNCHER_BASE_URL" --arg model "$BOT_LAUNCHER_MODEL_ID" --arg pid "bot-launcher-upstream" "$filter" > "$output"
   fi
 }
 

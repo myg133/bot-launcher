@@ -16,7 +16,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use crate::dp;
 
 actions!(
-    pibot_input,
+    bot_launcher_input,
     [
         Backspace,
         Delete,

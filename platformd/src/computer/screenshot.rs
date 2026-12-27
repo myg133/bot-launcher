@@ -288,7 +288,7 @@ pub async fn screenshot_with_options(req: ScreenshotRequest<'_>) -> Result<Value
             .map_err(|error| format!("无法创建截图目录: {error}"))?;
     }
     if target_supplied && platform != PlatformKind::Linux {
-        return Err("指定窗口截图需要配置 PIBOT_COMPUTER_ADAPTER_CMD 桌面适配器".into());
+        return Err("指定窗口截图需要配置 BOT_LAUNCHER_COMPUTER_ADAPTER_CMD 桌面适配器".into());
     }
     let mut origin = (0i64, 0i64);
     let mut window_json: Option<Value> = None;
@@ -326,7 +326,7 @@ pub async fn screenshot_with_options(req: ScreenshotRequest<'_>) -> Result<Value
     {
         if !platform::command_exists("grim") {
             return Err(
-                "Wayland 截图需要安装 grim，或配置 PIBOT_COMPUTER_ADAPTER_CMD 桌面适配器"
+                "Wayland 截图需要安装 grim，或配置 BOT_LAUNCHER_COMPUTER_ADAPTER_CMD 桌面适配器"
                     .to_string(),
             );
         }

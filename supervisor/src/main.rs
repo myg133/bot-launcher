@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::process::Child;
 use std::time::{Duration, Instant};
 
-const HELP: &str = "PiBot Launcher supervisor\n\nUsage:\n  pibot [start] [--config PATH]     start resident supervisor, platformd and integrated UI/pet\n  pibot launch [--config PATH]      start supervisor or focus the full PiBot window\n  pibot doctor [--json]             diagnose installation, services, logs and config\n  pibot toggle-quick [--session ID] toggle quick chat bubble\n  pibot show-quick | show-full | new-quick | show-settings | hide\n  pibot show-pet | hide-pet | toggle-pet\n  pibot stop | quit | exit          stop supervisor, platformd and integrated UI/pet\n  pibot status                      show service status\n  pibot install | uninstall         install or remove login autostart and app launcher\n  pibot --version";
+const HELP: &str = "Bot Launcher supervisor\n\nUsage:\n  bot-launcher [start] [--config PATH]     start resident supervisor, platformd and integrated UI/pet\n  bot-launcher launch [--config PATH]      start supervisor or focus the full Bot Launcher window\n  bot-launcher doctor [--json]             diagnose installation, services, logs and config\n  bot-launcher toggle-quick [--session ID] toggle quick chat bubble\n  bot-launcher show-quick | show-full | new-quick | show-settings | hide\n  bot-launcher show-pet | hide-pet | toggle-pet\n  bot-launcher stop | quit | exit          stop supervisor, platformd and integrated UI/pet\n  bot-launcher status                      show service status\n  bot-launcher install | uninstall         install or remove login autostart and app launcher\n  bot-launcher --version";
 
 fn run_supervisor(layout: &Layout) -> Result<(), String> {
     platform::reset_stop_flag();
@@ -144,7 +144,7 @@ fn parse_args(raw: &[String]) -> Result<(Option<PathBuf>, Vec<String>), String> 
                 let value = raw
                     .get(index + 1)
                     .ok_or_else(|| "--root 需要目录路径".to_string())?;
-                std::env::set_var("PIBOT_ROOT", value);
+                std::env::set_var("BOT_LAUNCHER_ROOT", value);
                 index += 2;
             }
             value => {
@@ -165,20 +165,20 @@ fn main() {
         return;
     }
     if raw.iter().any(|arg| matches!(arg.as_str(), "--version" | "-V")) {
-        println!("pibot {}", env!("CARGO_PKG_VERSION"));
+        println!("bot-launcher {}", env!("CARGO_PKG_VERSION"));
         return;
     }
     let (config_arg, rest) = match parse_args(&raw) {
         Ok(parsed) => parsed,
         Err(error) => {
-            eprintln!("pibot: {error}");
+            eprintln!("bot-launcher: {error}");
             std::process::exit(2);
         }
     };
     let layout = match Layout::discover(config_arg.as_deref()) {
         Ok(layout) => layout,
         Err(error) => {
-            eprintln!("pibot: {error}");
+            eprintln!("bot-launcher: {error}");
             std::process::exit(2);
         }
     };

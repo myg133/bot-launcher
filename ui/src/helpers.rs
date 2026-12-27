@@ -136,7 +136,6 @@ pub(crate) fn provider_form_presets() -> Vec<(&'static str, &'static str, &'stat
             "http://127.0.0.1:11434/v1",
             "",
         ),
-        ("Pi", "pi", "", ""),
     ]
 }
 

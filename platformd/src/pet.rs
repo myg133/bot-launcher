@@ -504,7 +504,7 @@ pub(crate) async fn get_pet_state(
     let (default_name, default_color) = bots
         .get(DEFAULT_BOT_ID)
         .cloned()
-        .unwrap_or_else(|| ("Pi".to_string(), "blue".to_string()));
+        .unwrap_or_else(|| ("Bot".to_string(), "blue".to_string()));
     let default_bot = load_default_bot_state(
         pool,
         DEFAULT_BOT_ID,

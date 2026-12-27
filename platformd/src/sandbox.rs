@@ -3,9 +3,9 @@
 //! Backends:
 //! - Linux: bubblewrap (`bwrap`) with read-only root, writable workdir, isolated
 //!   `/tmp`, PID namespace and optional network namespace.
-//! - macOS: `sandbox-exec` (Seatbelt profile) or `PIBOT_MACOS_SANDBOX_CMD`.
-//! - Windows: `PIBOT_WINDOWS_SANDBOX_CMD` adapter (or direct when `auto`/unconfigured).
-//! - Any platform: `sandbox.mode = "adapter"` with `PIBOT_SANDBOX_ADAPTER_CMD`
+//! - macOS: `sandbox-exec` (Seatbelt profile) or `BOT_LAUNCHER_MACOS_SANDBOX_CMD`.
+//! - Windows: `BOT_LAUNCHER_WINDOWS_SANDBOX_CMD` adapter (or direct when `auto`/unconfigured).
+//! - Any platform: `sandbox.mode = "adapter"` with `BOT_LAUNCHER_SANDBOX_ADAPTER_CMD`
 //!   (or OS-specific adapter env var) using the contract:
 //!   `<adapter...> --workdir <dir> --network <true|false> -- <shell> <args...>`.
 //!
@@ -67,14 +67,14 @@ impl HostCapabilities {
             sandbox_exec_available: platform == PlatformKind::MacOs
                 && platform::command_exists("sandbox-exec"),
             winpty_available: platform::command_exists("winpty"),
-            windows_adapter: clean_env("PIBOT_WINDOWS_SANDBOX_CMD"),
-            macos_adapter: clean_env("PIBOT_MACOS_SANDBOX_CMD"),
-            generic_adapter: clean_env("PIBOT_SANDBOX_ADAPTER_CMD"),
-            pty_wrapper: clean_env("PIBOT_PTY_WRAPPER"),
+            windows_adapter: clean_env("BOT_LAUNCHER_WINDOWS_SANDBOX_CMD"),
+            macos_adapter: clean_env("BOT_LAUNCHER_MACOS_SANDBOX_CMD"),
+            generic_adapter: clean_env("BOT_LAUNCHER_SANDBOX_ADAPTER_CMD"),
+            pty_wrapper: clean_env("BOT_LAUNCHER_PTY_WRAPPER"),
             shell_override: if platform == PlatformKind::Windows {
-                clean_env("PIBOT_WINDOWS_SHELL").or_else(|| clean_env("PIBOT_SHELL"))
+                clean_env("BOT_LAUNCHER_WINDOWS_SHELL").or_else(|| clean_env("BOT_LAUNCHER_SHELL"))
             } else {
-                clean_env("PIBOT_SHELL")
+                clean_env("BOT_LAUNCHER_SHELL")
             },
         }
     }
@@ -165,7 +165,7 @@ fn select_backend(
         "adapter" => {
             let Some(command) = adapter_command_for(platform, host) else {
                 return Err(
-                    "sandbox.mode=adapter 但未配置适配器命令（PIBOT_SANDBOX_ADAPTER_CMD / PIBOT_WINDOWS_SANDBOX_CMD / PIBOT_MACOS_SANDBOX_CMD）"
+                    "sandbox.mode=adapter 但未配置适配器命令（BOT_LAUNCHER_SANDBOX_ADAPTER_CMD / BOT_LAUNCHER_WINDOWS_SANDBOX_CMD / BOT_LAUNCHER_MACOS_SANDBOX_CMD）"
                         .into(),
                 );
             };
@@ -368,7 +368,7 @@ pub fn platform_adapters() -> serde_json::Value {
     let host = HostCapabilities::from_env();
     let platform = host.platform;
     let adapter_configured = adapter_command_for(platform, &host).is_some();
-    let active = std::env::var("PIBOT_SANDBOX_BACKEND")
+    let active = std::env::var("BOT_LAUNCHER_SANDBOX_BACKEND")
         .ok()
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
@@ -399,7 +399,7 @@ pub fn platform_adapters() -> serde_json::Value {
                 "platform": "windows",
                 "available": platform == PlatformKind::Windows || host.windows_adapter.is_some(),
                 "adapterCommandConfigured": host.windows_adapter.is_some(),
-                "adapterEnv": "PIBOT_WINDOWS_SANDBOX_CMD",
+                "adapterEnv": "BOT_LAUNCHER_WINDOWS_SANDBOX_CMD",
                 "shell": "cmd.exe"
             },
             {
@@ -407,7 +407,7 @@ pub fn platform_adapters() -> serde_json::Value {
                 "platform": "macos",
                 "available": platform == PlatformKind::MacOs || host.macos_adapter.is_some(),
                 "adapterCommandConfigured": host.macos_adapter.is_some(),
-                "adapterEnv": "PIBOT_MACOS_SANDBOX_CMD",
+                "adapterEnv": "BOT_LAUNCHER_MACOS_SANDBOX_CMD",
                 "native": "sandbox-exec",
                 "nativeAvailable": host.sandbox_exec_available
             },
@@ -416,7 +416,7 @@ pub fn platform_adapters() -> serde_json::Value {
                 "platform": platform.as_str(),
                 "available": adapter_configured,
                 "adapterCommandConfigured": adapter_configured,
-                "adapterEnv": "PIBOT_SANDBOX_ADAPTER_CMD",
+                "adapterEnv": "BOT_LAUNCHER_SANDBOX_ADAPTER_CMD",
                 "contract": "<adapter...> --workdir <dir> --network <true|false> -- <shell> <args...>"
             },
             {

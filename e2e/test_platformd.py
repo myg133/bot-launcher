@@ -29,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PLATFORMD = Path(os.environ.get("PIBOT_PLATFORMD", ROOT / "target/release/pibot-platformd"))
+PLATFORMD = Path(os.environ.get("BOT_LAUNCHERD_BIN", ROOT / "target/release/bot-launcherd"))
 CALLBACK_TOKEN = "test-callback-token"
 SECRET_MODEL_TOKEN = "model-token-must-not-leak-7f3a"
 
@@ -472,7 +472,7 @@ class PlatformdCase(unittest.TestCase):
     def setUp(self) -> None:
         if not PLATFORMD.exists():
             raise unittest.SkipTest(f"缺少 platformd 二进制: {PLATFORMD}")
-        self.tmp = tempfile.TemporaryDirectory(prefix="pibot-platform-test-")
+        self.tmp = tempfile.TemporaryDirectory(prefix="bot-launcher-platform-test-")
         self.data_dir = Path(self.tmp.name) / "data"
         self.data_dir.mkdir()
         self.work_root = Path(self.tmp.name) / "sidecar-work"
@@ -511,7 +511,7 @@ class PlatformdCase(unittest.TestCase):
                 "runtime": {
                     "engine": "fake",
                     "modelId": "local-test-model",
-                    "modelTokenEnv": "PIBOT_TEST_MODEL_TOKEN",
+                    "modelTokenEnv": "BOT_LAUNCHER_TEST_MODEL_TOKEN",
                     "budgetSeconds": 60,
                     "heartbeatIntervalSeconds": 1,
                     "leaseSeconds": 3,
@@ -531,7 +531,7 @@ class PlatformdCase(unittest.TestCase):
 
     def start_platformd(self) -> subprocess.Popen:
         env = os.environ.copy()
-        env["PIBOT_TEST_MODEL_TOKEN"] = SECRET_MODEL_TOKEN
+        env["BOT_LAUNCHER_TEST_MODEL_TOKEN"] = SECRET_MODEL_TOKEN
         if self.xvfb_display:
             env["DISPLAY"] = self.xvfb_display
         env.update(self.extra_env)
@@ -1539,7 +1539,7 @@ class PlatformdCase(unittest.TestCase):
         group_instruction = group_run["request"]["step"]["instruction"]
         self.assertIn("群公告测试：先计划再执行。", group_instruction)
         self.assertIn("测试 Bot", group_instruction)
-        self.assertIn("Pi", group_instruction)
+        self.assertIn("Bot", group_instruction)
         self.assertEqual(group_run["request"]["runtime"]["engine"], "custom-engine")
 
         status, patched = self.api(
@@ -1643,7 +1643,7 @@ class PlatformdCase(unittest.TestCase):
             "knowledge_create",
             {
                 "title": "产品文档",
-                "content": "Pi Launcher 支持记忆与知识库。",
+                "content": "Bot Launcher 支持记忆与知识库。",
                 "tags": "doc,memory",
             },
             "cb-know-create",
@@ -2993,8 +2993,8 @@ class PlatformdCase(unittest.TestCase):
         if not shutil.which("xdotool"):
             self.skipTest("缺少 xdotool")
         self.stop_platformd()
-        self.extra_env["PIBOT_COMPUTER_USER_IDLE_MS"] = "400"
-        self.extra_env["PIBOT_COMPUTER_USER_WAIT_SECS"] = "5"
+        self.extra_env["BOT_LAUNCHER_COMPUTER_USER_IDLE_MS"] = "400"
+        self.extra_env["BOT_LAUNCHER_COMPUTER_USER_WAIT_SECS"] = "5"
         self.proc = self.start_platformd()
         self.set_policy(ALL_CAPABILITY_TOOLS, ["pointer", "keys", "ui_action"])
         workdir = str(Path(self.tmp.name) / "activity-ws")
@@ -3912,7 +3912,7 @@ class PlatformdCase(unittest.TestCase):
                     received_lock.wait(remaining)
             delivery = received[0]
             self.assertEqual(delivery["path"], "/reply")
-            self.assertEqual(delivery["headers"].get("x-pibot-channel"), cid)
+            self.assertEqual(delivery["headers"].get("x-bot-launcher-channel"), cid)
             self.assertEqual(delivery["body"]["status"], "completed")
             self.assertEqual(delivery["body"]["text"], "渠道回复")
             self.assertEqual(delivery["body"]["runId"], run_id)
@@ -4037,12 +4037,12 @@ class PlatformdCase(unittest.TestCase):
         try:
             self.stop_platformd()
             self.extra_env = {
-                "PIBOT_IMAGE_ENDPOINT": f"{base}/images",
-                "PIBOT_IMAGE_MODEL": "test-image-model",
-                "PIBOT_IMAGE_TOKEN_ENV": "TEST_IMAGE_TOKEN",
+                "BOT_LAUNCHER_IMAGE_ENDPOINT": f"{base}/images",
+                "BOT_LAUNCHER_IMAGE_MODEL": "test-image-model",
+                "BOT_LAUNCHER_IMAGE_TOKEN_ENV": "TEST_IMAGE_TOKEN",
                 "TEST_IMAGE_TOKEN": "image-secret-123",
-                "PIBOT_VIDEO_ENDPOINT": f"{base}/videos",
-                "PIBOT_VIDEO_MODEL": "test-video-model",
+                "BOT_LAUNCHER_VIDEO_ENDPOINT": f"{base}/videos",
+                "BOT_LAUNCHER_VIDEO_MODEL": "test-video-model",
             }
             self.proc = self.start_platformd()
             self.set_policy(
@@ -4586,11 +4586,11 @@ class PlatformdCase(unittest.TestCase):
             "print(json.dumps(result, ensure_ascii=False))\n",
             encoding="utf-8",
         )
-        self.extra_env["PIBOT_SANDBOX_BACKEND"] = "adapter"
-        self.extra_env["PIBOT_SANDBOX_ADAPTER_CMD"] = (
+        self.extra_env["BOT_LAUNCHER_SANDBOX_BACKEND"] = "adapter"
+        self.extra_env["BOT_LAUNCHER_SANDBOX_ADAPTER_CMD"] = (
             f"{sys.executable} {sandbox_adapter}"
         )
-        self.extra_env["PIBOT_COMPUTER_ADAPTER_CMD"] = (
+        self.extra_env["BOT_LAUNCHER_COMPUTER_ADAPTER_CMD"] = (
             f"{sys.executable} {computer_adapter}"
         )
         self.proc = self.start_platformd()
@@ -4871,7 +4871,7 @@ class PlatformdCase(unittest.TestCase):
         memory_id = created["memory"]["id"]
         agents = agents_path.read_text(encoding="utf-8")
         self.assertIn("用户自己写的项目约定", agents)
-        self.assertIn("pibot:memory:start", agents)
+        self.assertIn("bot-launcher:memory:start", agents)
         self.assertIn("项目使用 Rust 和 SQLite", agents)
 
         status, missing_owner = self.api(
@@ -4896,7 +4896,7 @@ class PlatformdCase(unittest.TestCase):
         status, deleted = self.api("DELETE", f"/api/memories/{memory_id}")
         self.assertEqual(status, 200, deleted)
         agents_after = agents_path.read_text(encoding="utf-8")
-        self.assertNotIn("pibot:memory:start", agents_after)
+        self.assertNotIn("bot-launcher:memory:start", agents_after)
         self.assertIn("用户自己写的项目约定", agents_after)
 
         # Tool-level project memory sync
@@ -4930,7 +4930,7 @@ class PlatformdCase(unittest.TestCase):
         )
         self.assertTrue(payload["result"]["ok"], payload)
         self.assertNotIn(
-            "pibot:memory:start",
+            "bot-launcher:memory:start",
             (Path(tool_workdir) / "AGENTS.md").read_text(encoding="utf-8"),
         )
 
@@ -5170,9 +5170,9 @@ class PlatformdCase(unittest.TestCase):
         run = self.create_run(session["id"], "开始工作区计划")
         self.assertIn("工作区计划与上下文（压缩）", run["step"]["instruction"])
         self.assertIn("[1/2] plan", run["step"]["instruction"])
-        plan_path = workdir / ".pibot" / "plan.json"
-        state_path = workdir / ".pibot" / "state.json"
-        markdown_path = workdir / ".pibot" / "PLAN.md"
+        plan_path = workdir / ".bot-launcher" / "plan.json"
+        state_path = workdir / ".bot-launcher" / "state.json"
+        markdown_path = workdir / ".bot-launcher" / "PLAN.md"
         self.assertTrue(plan_path.exists(), plan_path)
         self.assertTrue(state_path.exists(), state_path)
         self.assertTrue(markdown_path.exists(), markdown_path)
@@ -5311,7 +5311,7 @@ class PlatformdCase(unittest.TestCase):
         messages2 = self.session_view(session2["id"])["messages"]
         self.assertEqual(messages2[-1]["role"], "assistant")
         self.assertIn("STEP_APPROVAL_DENIED", messages2[-1]["text"])
-        state2 = json.loads((workdir2 / ".pibot" / "state.json").read_text(encoding="utf-8"))
+        state2 = json.loads((workdir2 / ".bot-launcher" / "state.json").read_text(encoding="utf-8"))
         self.assertEqual(state2["status"], "failed")
 
     def test_task_policy_budget_cost_and_loop_limits(self) -> None:
@@ -5409,7 +5409,7 @@ class PlatformdCase(unittest.TestCase):
         payload = self.tool_call(
             run,
             "run_command",
-            {"command": "rm -rf /tmp/pibot-danger-not-exist"},
+            {"command": "rm -rf /tmp/bot-launcher-danger-not-exist"},
             "cb-danger-cmd",
         )
         self.assertEqual(payload["error"]["code"], "APPROVAL_REQUIRED", payload)
@@ -5751,9 +5751,9 @@ class PlatformdCase(unittest.TestCase):
 
         agents = Path(workdir) / "AGENTS.md"
         agents.write_text(
-            "<!-- pibot:memory:start -->\n## Pi 项目记忆\n\n"
+            "<!-- bot-launcher:memory:start -->\n## 项目记忆\n\n"
             "- [how_to] 使用 make 构建（原因：统一入口）（做法：make build）\n"
-            "<!-- pibot:memory:end -->\n",
+            "<!-- bot-launcher:memory:end -->\n",
             encoding="utf-8",
         )
         status, synced = self.api(
@@ -7820,7 +7820,7 @@ class PlatformdCase(unittest.TestCase):
         config["listen"] = f"127.0.0.1:{self.port}"
         config["background"] = {"recoverOnStart": True, "maxRecover": 5}
         self.config_path.write_text(json.dumps(config), encoding="utf-8")
-        self.extra_env["PIBOT_COMPUTER_BACKEND"] = "windows-stub"
+        self.extra_env["BOT_LAUNCHER_COMPUTER_BACKEND"] = "windows-stub"
         self.proc = self.start_platformd()
         admin_token = "mgmt-secret-token"
 
@@ -8627,7 +8627,7 @@ class PlatformdCase(unittest.TestCase):
         payload = self.tool_call(
             full_run,
             "run_command",
-            {"command": "rm -rf /tmp/pibot-preset-never-exists"},
+            {"command": "rm -rf /tmp/bot-launcher-preset-never-exists"},
             "cb-full-danger",
         )
         self.assertEqual(payload["error"]["code"], "APPROVAL_REQUIRED")
@@ -8721,7 +8721,7 @@ class PlatformdCase(unittest.TestCase):
             "}))\n",
             encoding="utf-8",
         )
-        self.extra_env["PIBOT_VISION_DETECTOR_CMD"] = f"python3 {detector}"
+        self.extra_env["BOT_LAUNCHER_VISION_DETECTOR_CMD"] = f"python3 {detector}"
         self.stop_platformd()
         self.proc = self.start_platformd()
         self.set_policy(allowed, ["screen_detect", "pointer"])
@@ -8831,10 +8831,10 @@ class PlatformdCase(unittest.TestCase):
             encoding="utf-8",
         )
         allowed = ALL_CAPABILITY_TOOLS + ["screen_detect"]
-        self.extra_env["PIBOT_VISION_DETECTOR_CMD"] = f"python3 {worker} {state_dir}"
-        self.extra_env["PIBOT_VISION_DETECTOR_MODE"] = "bogus"
-        self.extra_env["PIBOT_VISION_TIMEOUT_SECS"] = "2"
-        self.extra_env["PIBOT_VISION_WORKER_IDLE_SECS"] = "1"
+        self.extra_env["BOT_LAUNCHER_VISION_DETECTOR_CMD"] = f"python3 {worker} {state_dir}"
+        self.extra_env["BOT_LAUNCHER_VISION_DETECTOR_MODE"] = "bogus"
+        self.extra_env["BOT_LAUNCHER_VISION_TIMEOUT_SECS"] = "2"
+        self.extra_env["BOT_LAUNCHER_VISION_WORKER_IDLE_SECS"] = "1"
         self.stop_platformd()
         self.proc = self.start_platformd()
         self.set_policy(allowed, ["screen_detect"])
@@ -8852,7 +8852,7 @@ class PlatformdCase(unittest.TestCase):
         self.assertFalse(computer_status["visionDetection"]["workerRunning"])
         self.assertFalse(events_log.exists())
 
-        self.extra_env["PIBOT_VISION_DETECTOR_MODE"] = "worker"
+        self.extra_env["BOT_LAUNCHER_VISION_DETECTOR_MODE"] = "worker"
         self.stop_platformd()
         self.proc = self.start_platformd()
         self.set_policy(allowed, ["screen_detect"])
@@ -8943,7 +8943,7 @@ class PlatformdCase(unittest.TestCase):
         self.assertFalse(shutdown_alive, f"vision worker {shutdown_pid} survived daemon shutdown")
 
     def test_rust_onnx_visiond_real_yolo(self) -> None:
-        visiond = ROOT / "visiond" / "target" / "release" / "pibot-visiond"
+        visiond = ROOT / "visiond" / "target" / "release" / "bot-launcher-visiond"
         model = ROOT / ".cache" / "vision-models" / "yolov8n.onnx"
         labels = ROOT / ".cache" / "vision-models" / "coco.names"
         sample = ROOT / ".cache" / "vision-models" / "bus.jpg"
@@ -8956,13 +8956,13 @@ class PlatformdCase(unittest.TestCase):
         if not shutil.which("import") or not shutil.which("xdotool") or not shutil.which("display"):
             self.skipTest("缺少 import/xdotool/display，跳过真实 ONNX 桌面测试")
         allowed = ALL_CAPABILITY_TOOLS + ["screen_detect"]
-        self.extra_env["PIBOT_VISION_DETECTOR_CMD"] = (
+        self.extra_env["BOT_LAUNCHER_VISION_DETECTOR_CMD"] = (
             f"{visiond} --model {model} --labels {labels} --input-size 640 "
             "--threads 2 --model-name yolov8n --model-version 8.3"
         )
-        self.extra_env["PIBOT_VISION_DETECTOR_MODE"] = "worker"
-        self.extra_env["PIBOT_VISION_WORKER_IDLE_SECS"] = "2"
-        self.extra_env["PIBOT_VISION_TIMEOUT_SECS"] = "30"
+        self.extra_env["BOT_LAUNCHER_VISION_DETECTOR_MODE"] = "worker"
+        self.extra_env["BOT_LAUNCHER_VISION_WORKER_IDLE_SECS"] = "2"
+        self.extra_env["BOT_LAUNCHER_VISION_TIMEOUT_SECS"] = "30"
         self.stop_platformd()
         self.proc = self.start_platformd()
         self.set_policy(allowed, ["screen_detect", "pointer"])
@@ -9075,7 +9075,7 @@ class PlatformdCase(unittest.TestCase):
                 viewer.wait(timeout=2)
 
     def test_rust_onnx_visiond_yolo11_rfdetr_ocr(self) -> None:
-        visiond = ROOT / "visiond" / "target" / "release" / "pibot-visiond"
+        visiond = ROOT / "visiond" / "target" / "release" / "bot-launcher-visiond"
         models = ROOT / ".cache" / "vision-models"
         required = [
             visiond,
@@ -9315,7 +9315,7 @@ class PlatformdCase(unittest.TestCase):
         self.assertTrue(all(item.get("text") for item in combined["detections"]), combined)
 
     def test_vision_model_catalog_install_switch_and_runtime(self) -> None:
-        visiond = ROOT / "visiond" / "target" / "release" / "pibot-visiond"
+        visiond = ROOT / "visiond" / "target" / "release" / "bot-launcher-visiond"
         cache_src = ROOT / ".cache" / "vision-models"
         required = [
             visiond,
@@ -9368,10 +9368,10 @@ class PlatformdCase(unittest.TestCase):
         empty_cache = Path(self.tmp.name) / "vision-cache"
         empty_cache.mkdir()
         install_dir = Path(self.tmp.name) / "vision-installed"
-        self.extra_env["PIBOT_VISION_WORKER_BINARY"] = str(visiond)
-        self.extra_env["PIBOT_VISION_MODEL_DIR"] = str(install_dir)
-        self.extra_env["PIBOT_VISION_MODEL_CACHE"] = str(empty_cache)
-        self.extra_env["PIBOT_VISION_HF_MIRROR"] = f"http://127.0.0.1:{server.server_port}"
+        self.extra_env["BOT_LAUNCHER_VISION_WORKER_BINARY"] = str(visiond)
+        self.extra_env["BOT_LAUNCHER_VISION_MODEL_DIR"] = str(install_dir)
+        self.extra_env["BOT_LAUNCHER_VISION_MODEL_CACHE"] = str(empty_cache)
+        self.extra_env["BOT_LAUNCHER_VISION_HF_MIRROR"] = f"http://127.0.0.1:{server.server_port}"
         self.stop_platformd()
         self.proc = self.start_platformd()
         try:
@@ -9748,7 +9748,7 @@ class PlatformdCase(unittest.TestCase):
             db.close()
 
     def test_screenshot_retention_cleanup(self) -> None:
-        self.extra_env["PIBOT_COMPUTER_BACKEND"] = "windows-stub"
+        self.extra_env["BOT_LAUNCHER_COMPUTER_BACKEND"] = "windows-stub"
         self.stop_platformd()
         self.proc = self.start_platformd()
         self.set_policy(ALL_CAPABILITY_TOOLS, ["screenshot"])

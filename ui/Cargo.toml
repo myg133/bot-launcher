@@ -1,8 +1,8 @@
 [package]
-name = "pibot-launcher"
+name = "bot-launcher-ui"
 version = "0.1.0"
 edition = "2021"
-description = "Low-memory GPUI launcher for Pi Bot's local platform daemon"
+description = "Low-memory GPUI launcher for Bot Launcher's local platform daemon"
 license-file = "../LICENSE"
 
 [workspace]

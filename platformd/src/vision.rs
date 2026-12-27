@@ -2,7 +2,7 @@
 //!
 //! The platform stays memory-light and does not link an ML runtime. A local
 //! detector process (YOLO / RF-DETR / OmniParser-style wrapper) is invoked on
-//! demand via `PIBOT_VISION_DETECTOR_CMD`:
+//! demand via `BOT_LAUNCHER_VISION_DETECTOR_CMD`:
 //!
 //! stdin  JSON: { protocolVersion, imagePath, width, height, minConfidence, maxItems }
 //! stdout JSON: { detections: [...], model?, imageWidth?, imageHeight?, normalized?, ocrText? }
@@ -105,7 +105,7 @@ pub fn set_runtime_command(tokens: Option<Vec<String>>, meta: Value) -> bool {
 }
 
 pub fn detector_command() -> Option<Vec<String>> {
-    if let Ok(raw) = std::env::var("PIBOT_VISION_DETECTOR_CMD") {
+    if let Ok(raw) = std::env::var("BOT_LAUNCHER_VISION_DETECTOR_CMD") {
         let trimmed = raw.trim();
         if !trimmed.is_empty() {
             if let Some(tokens) = crate::platform::split_command_line(trimmed).ok() {
@@ -123,7 +123,7 @@ pub fn is_configured() -> bool {
 }
 
 pub fn timeout_duration() -> Duration {
-    let seconds = std::env::var("PIBOT_VISION_TIMEOUT_SECS")
+    let seconds = std::env::var("BOT_LAUNCHER_VISION_TIMEOUT_SECS")
         .ok()
         .and_then(|raw| raw.trim().parse::<u64>().ok())
         .unwrap_or(20)
@@ -132,7 +132,7 @@ pub fn timeout_duration() -> Duration {
 }
 
 pub fn worker_idle_duration() -> Duration {
-    let seconds = std::env::var("PIBOT_VISION_WORKER_IDLE_SECS")
+    let seconds = std::env::var("BOT_LAUNCHER_VISION_WORKER_IDLE_SECS")
         .ok()
         .and_then(|raw| raw.trim().parse::<u64>().ok())
         .unwrap_or(60)
@@ -141,7 +141,7 @@ pub fn worker_idle_duration() -> Duration {
 }
 
 pub fn detector_mode() -> Result<DetectorMode, VisionError> {
-    let raw = std::env::var("PIBOT_VISION_DETECTOR_MODE").unwrap_or_default();
+    let raw = std::env::var("BOT_LAUNCHER_VISION_DETECTOR_MODE").unwrap_or_default();
     if raw.trim().is_empty() && runtime_command().is_some() {
         return Ok(DetectorMode::Worker);
     }
@@ -150,7 +150,7 @@ pub fn detector_mode() -> Result<DetectorMode, VisionError> {
         "worker" | "persistent" | "stdio" => Ok(DetectorMode::Worker),
         other => Err(VisionError::new(
             "VISION_CONFIG_INVALID",
-            format!("PIBOT_VISION_DETECTOR_MODE 只支持 once / worker（当前 {other}）"),
+            format!("BOT_LAUNCHER_VISION_DETECTOR_MODE 只支持 once / worker（当前 {other}）"),
             false,
         )),
     }
@@ -186,7 +186,7 @@ fn record_detector_metadata(result: &Value) {
 pub fn status_json() -> Value {
     let mode = detector_mode();
     let pid = WORKER_PID.load(Ordering::SeqCst);
-    let env_configured = std::env::var("PIBOT_VISION_DETECTOR_CMD")
+    let env_configured = std::env::var("BOT_LAUNCHER_VISION_DETECTOR_CMD")
         .map(|value| !value.trim().is_empty())
         .unwrap_or(false);
     let managed = runtime_command().is_some();
@@ -202,9 +202,9 @@ pub fn status_json() -> Value {
         "configured": is_configured(),
         "source": source,
         "runtime": runtime_status(),
-        "env": "PIBOT_VISION_DETECTOR_CMD",
+        "env": "BOT_LAUNCHER_VISION_DETECTOR_CMD",
         "mode": mode.as_ref().map(|value| value.as_str()).unwrap_or("invalid"),
-        "modeEnv": "PIBOT_VISION_DETECTOR_MODE",
+        "modeEnv": "BOT_LAUNCHER_VISION_DETECTOR_MODE",
         "modeError": mode.err().map(|error| error.message),
         "timeoutSeconds": timeout_duration().as_secs(),
         "idleTimeoutSeconds": worker_idle_duration().as_secs(),
@@ -267,7 +267,7 @@ pub async fn detect(
     let Some(tokens) = detector_command() else {
         return Err(VisionError::new(
             "VISION_NOT_CONFIGURED",
-            "未配置本地视觉检测器：请在设置启用本地视觉模型并安装模型，或设置 PIBOT_VISION_DETECTOR_CMD（协议见 README；stdin JSON → stdout JSON）",
+            "未配置本地视觉检测器：请在设置启用本地视觉模型并安装模型，或设置 BOT_LAUNCHER_VISION_DETECTOR_CMD（协议见 README；stdin JSON → stdout JSON）",
             false,
         ));
     };

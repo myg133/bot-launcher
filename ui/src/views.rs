@@ -34,7 +34,7 @@ impl Launcher {
                         div()
                             .text_sm()
                             .text_color(rgb(ACCENT))
-                            .child("Pi Launcher"),
+                            .child("Bot Launcher"),
                     )
                     .child(
                         div()

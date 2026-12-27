@@ -1,12 +1,12 @@
 [package]
-name = "pibot"
+name = "bot-launcher"
 version = "0.1.0"
 edition = "2021"
-description = "Portable lifecycle supervisor and entrypoint for Pi Launcher"
+description = "Portable lifecycle supervisor and entrypoint for Bot Launcher"
 license-file = "../LICENSE"
 
 [[bin]]
-name = "pibot"
+name = "bot-launcher"
 path = "src/main.rs"
 
 [dependencies]

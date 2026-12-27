@@ -11,7 +11,7 @@ fn parses_pet_state_payload() {
     let value = json!({
         "defaultBot": {
             "botId": "pi",
-            "name": "Pi",
+            "name": "Bot",
             "color": "blue",
             "state": "thinking",
             "activeRuns": 2,
@@ -107,10 +107,10 @@ fn action_messages_describe_current_state() {
     let ask = PetInfo {
         state: "thinking".into(),
         source: Some("ask_bot".into()),
-        title: Some("来自 pi 的消息".into()),
+        title: Some("来自 Bot 的消息".into()),
         ..Default::default()
     };
-    assert_eq!(action_message(&ask, false), "正在回复 pi 的消息…");
+    assert_eq!(action_message(&ask, false), "正在回复 Bot 的消息…");
     let mut idle = PetInfo::default_bot();
     idle.state = "idle".into();
     assert!(bubble_message(&idle, true).is_none());

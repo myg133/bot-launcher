@@ -320,6 +320,50 @@ dependencies = [
 ]
 
 [[package]]
+name = "bot-launcher"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "serde_json",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "bot-launcher-pack"
+version = "0.1.0"
+dependencies = [
+ "crc32fast",
+ "flate2",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "bot-launcherd"
+version = "0.1.0"
+dependencies = [
+ "agent-sidecar-contracts",
+ "atspi",
+ "axum",
+ "base64 0.22.1",
+ "chrono",
+ "crc32fast",
+ "flate2",
+ "futures-util",
+ "reqwest",
+ "roxmltree",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sqlx",
+ "tokio",
+ "tokio-tungstenite",
+ "uuid",
+ "x11rb",
+ "zbus",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1305,50 +1349,6 @@ name = "percent-encoding"
 version = "2.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
-
-[[package]]
-name = "pibot"
-version = "0.1.0"
-dependencies = [
- "libc",
- "serde_json",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "pibot-pack"
-version = "0.1.0"
-dependencies = [
- "crc32fast",
- "flate2",
- "serde_json",
- "sha2",
-]
-
-[[package]]
-name = "pibot-platformd"
-version = "0.1.0"
-dependencies = [
- "agent-sidecar-contracts",
- "atspi",
- "axum",
- "base64 0.22.1",
- "chrono",
- "crc32fast",
- "flate2",
- "futures-util",
- "reqwest",
- "roxmltree",
- "serde",
- "serde_json",
- "sha2",
- "sqlx",
- "tokio",
- "tokio-tungstenite",
- "uuid",
- "x11rb",
- "zbus",
-]
 
 [[package]]
 name = "pin-project-lite"

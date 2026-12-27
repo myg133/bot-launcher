@@ -1,5 +1,5 @@
 //! Computer-use control plane: run stop gate, app block/allow rules, step log,
-//! and HTTP APIs (mirrors PiBot CUA safety/evidence surfaces).
+//! and HTTP APIs (mirrors BotLauncher CUA safety/evidence surfaces).
 
 mod common;
 mod control;

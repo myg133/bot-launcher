@@ -116,7 +116,7 @@ impl Launcher {
                     .child(
                         "auto：按当前系统自动选择（Linux bwrap / macOS sandbox-exec / 适配器），无可用隔离时直接执行；\
                          bwrap：Linux 强制 bubblewrap；seatbelt：macOS 强制 sandbox-exec；\
-                         adapter：使用 PIBOT_SANDBOX_ADAPTER_CMD 或平台适配器命令；off：关闭沙箱，风险最高。",
+                         adapter：使用 BOT_LAUNCHER_SANDBOX_ADAPTER_CMD 或平台适配器命令；off：关闭沙箱，风险最高。",
                     ),
             )
     }

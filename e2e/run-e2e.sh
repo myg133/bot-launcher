@@ -119,7 +119,7 @@ if [ "$SCENARIO" = sse_long ]; then
 fi
 
 cd "$ROOT"
-./target/release/pibot-platformd "$TMP/platform.json" > "$TMP/platform.log" 2>&1 &
+./target/release/bot-launcherd "$TMP/platform.json" > "$TMP/platform.log" 2>&1 &
 PID=$!
 cleanup() {
   kill -TERM "$PID" 2>/dev/null || true

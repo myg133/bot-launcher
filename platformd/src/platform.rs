@@ -176,13 +176,13 @@ pub struct LaunchSpec {
 
 /// Build the default shell invocation for a platform.
 ///
-/// - Unix non-PTY: `sh -c <command>` (or `$PIBOT_SHELL`/`SHELL` override when provided)
-/// - Windows non-PTY: `cmd.exe /C <command>` (or `%PIBOT_WINDOWS_SHELL%`)
+/// - Unix non-PTY: `sh -c <command>` (or `$BOT_LAUNCHER_SHELL`/`SHELL` override when provided)
+/// - Windows non-PTY: `cmd.exe /C <command>` (or `%BOT_LAUNCHER_WINDOWS_SHELL%`)
 /// - PTY:
 ///   - Linux/other Unix: `script -qefc <command> /dev/null`
 ///   - macOS: `script -q /dev/null <shell> -c <command>`
 ///   - Windows: `winpty -- cmd.exe /C <command>` when `winpty` is available,
-///     or an explicit wrapper via `PIBOT_PTY_WRAPPER`
+///     or an explicit wrapper via `BOT_LAUNCHER_PTY_WRAPPER`
 pub fn shell_launch(
     platform: PlatformKind,
     shell_override: Option<&str>,
@@ -245,7 +245,7 @@ pub fn shell_launch(
                 })
             } else {
                 Err(
-                    "Windows PTY 需要 winpty（加入 PATH）或设置 PIBOT_PTY_WRAPPER 适配器"
+                    "Windows PTY 需要 winpty（加入 PATH）或设置 BOT_LAUNCHER_PTY_WRAPPER 适配器"
                         .to_string(),
                 )
             }
@@ -276,14 +276,14 @@ pub fn shell_launch(
 pub fn default_shell_launch(command: &str) -> Result<LaunchSpec, String> {
     let platform = current();
     let shell_override = if platform == PlatformKind::Windows {
-        std::env::var("PIBOT_WINDOWS_SHELL").ok()
+        std::env::var("BOT_LAUNCHER_WINDOWS_SHELL").ok()
     } else {
-        std::env::var("PIBOT_SHELL").ok()
+        std::env::var("BOT_LAUNCHER_SHELL").ok()
     };
     shell_launch(
         platform,
         shell_override.as_deref(),
-        std::env::var("PIBOT_PTY_WRAPPER").ok().as_deref(),
+        std::env::var("BOT_LAUNCHER_PTY_WRAPPER").ok().as_deref(),
         command,
         false,
         command_exists("winpty"),
@@ -373,7 +373,7 @@ mod tests {
     use uuid::Uuid;
 
     fn temp_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("pibot-platform-{name}-{}", Uuid::new_v4().simple()));
+        let dir = std::env::temp_dir().join(format!("bot-launcher-platform-{name}-{}", Uuid::new_v4().simple()));
         fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -381,13 +381,13 @@ mod tests {
     #[test]
     fn splits_quoted_commands_and_preserves_windows_paths() {
         let tokens = split_command_line(
-            r#""C:\Program Files\Pibot\sandbox.exe" --flag value "quoted arg" 'single arg'"#,
+            r#""C:\Program Files\BotLauncher\sandbox.exe" --flag value "quoted arg" 'single arg'"#,
         )
         .unwrap();
         assert_eq!(
             tokens,
             vec![
-                r"C:\Program Files\Pibot\sandbox.exe",
+                r"C:\Program Files\BotLauncher\sandbox.exe",
                 "--flag",
                 "value",
                 "quoted arg",

@@ -169,21 +169,21 @@ pub(super) async fn execute(
             if prompt.chars().count() > 4000 {
                 return Err(tool_error("INVALID_TOOL_ARGS", "prompt 不能超过 4000 字符", true));
             }
-            let endpoint = std::env::var("PIBOT_IMAGE_ENDPOINT")
+            let endpoint = std::env::var("BOT_LAUNCHER_IMAGE_ENDPOINT")
                 .ok()
                 .filter(|value| !value.trim().is_empty())
                 .ok_or_else(|| {
                     tool_error(
                         "MEDIA_NOT_CONFIGURED",
-                        "未配置图片生成端点（设置环境变量 PIBOT_IMAGE_ENDPOINT 后重启 platformd）",
+                        "未配置图片生成端点（设置环境变量 BOT_LAUNCHER_IMAGE_ENDPOINT 后重启 platformd）",
                         false,
                     )
                 })?;
-            let model = std::env::var("PIBOT_IMAGE_MODEL")
+            let model = std::env::var("BOT_LAUNCHER_IMAGE_MODEL")
                 .ok()
                 .filter(|value| !value.trim().is_empty())
                 .unwrap_or_else(|| "gpt-image-1".into());
-            let token = media_token("PIBOT_IMAGE_TOKEN_ENV", "PIBOT_IMAGE_TOKEN")
+            let token = media_token("BOT_LAUNCHER_IMAGE_TOKEN_ENV", "BOT_LAUNCHER_IMAGE_TOKEN")
                 .or_else(|| std::env::var("OPENAI_API_KEY").ok().filter(|v| !v.is_empty()));
             let mut payload = json!({"model": model, "prompt": prompt, "n": 1});
             if let Some(size) = string_arg(args, "size").filter(|value| !value.trim().is_empty()) {
@@ -227,21 +227,21 @@ pub(super) async fn execute(
             if prompt.chars().count() > 4000 {
                 return Err(tool_error("INVALID_TOOL_ARGS", "prompt 不能超过 4000 字符", true));
             }
-            let endpoint = std::env::var("PIBOT_VIDEO_ENDPOINT")
+            let endpoint = std::env::var("BOT_LAUNCHER_VIDEO_ENDPOINT")
                 .ok()
                 .filter(|value| !value.trim().is_empty())
                 .ok_or_else(|| {
                     tool_error(
                         "MEDIA_NOT_CONFIGURED",
-                        "未配置视频生成端点（设置环境变量 PIBOT_VIDEO_ENDPOINT 后重启 platformd）",
+                        "未配置视频生成端点（设置环境变量 BOT_LAUNCHER_VIDEO_ENDPOINT 后重启 platformd）",
                         false,
                     )
                 })?;
-            let model = std::env::var("PIBOT_VIDEO_MODEL")
+            let model = std::env::var("BOT_LAUNCHER_VIDEO_MODEL")
                 .ok()
                 .filter(|value| !value.trim().is_empty())
                 .unwrap_or_else(|| "video-model".into());
-            let token = media_token("PIBOT_VIDEO_TOKEN_ENV", "PIBOT_VIDEO_TOKEN");
+            let token = media_token("BOT_LAUNCHER_VIDEO_TOKEN_ENV", "BOT_LAUNCHER_VIDEO_TOKEN");
             let seconds = int_arg(args, "seconds").map(|value| value.clamp(1, 60));
             let mut payload = json!({"model": model, "prompt": prompt});
             if let Some(seconds) = seconds {

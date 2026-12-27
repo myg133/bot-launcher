@@ -69,7 +69,7 @@ pub fn build_tools() -> Vec<ToolDef> {
         json!({
             "command": {"type": "string", "description": "要执行的 shell 命令"},
             "timeout_seconds": {"type": "integer", "description": "可选超时秒数（1–300，默认 60）"},
-            "pty": {"type": "boolean", "description": "可选：通过伪终端运行（Linux/macOS 使用 script，Windows 使用 winpty 或 PIBOT_PTY_WRAPPER）"}
+            "pty": {"type": "boolean", "description": "可选：通过伪终端运行（Linux/macOS 使用 script，Windows 使用 winpty 或 BOT_LAUNCHER_PTY_WRAPPER）"}
         }),
         &["command"],
     );
@@ -294,7 +294,7 @@ pub fn build_tools() -> Vec<ToolDef> {
     let keys_input = schema_object(
         json!({
             "keys": {"type": "string", "description": "xdotool 风格按键组合，如 Return 或 ctrl+l"},
-            "combo": {"type": "array", "items": {"type": "string"}, "description": "PiBot 风格组合键数组，如 [\"ctrl\",\"l\"] 或 [\"ctrl\",\"shift\",\"t\"]（最多 5 个）"},
+            "combo": {"type": "array", "items": {"type": "string"}, "description": "BotLauncher 风格组合键数组，如 [\"ctrl\",\"l\"] 或 [\"ctrl\",\"shift\",\"t\"]（最多 5 个）"},
             "text": {"type": "string", "description": "要输入的文字"},
             "delay_ms": {"type": "integer", "description": "按键间隔毫秒（0–1000）"},
             "element_id": {"type": "string", "description": "可选 ui_tree 返回的元素 id；先通过无障碍接口聚焦该元素（密码框拒绝输入）"},
@@ -427,7 +427,7 @@ pub fn build_tools() -> Vec<ToolDef> {
     let background_command_input = schema_object(
         json!({
             "command": {"type": "string", "description": "在会话工作目录中启动的后台命令"},
-            "pty": {"type": "boolean", "description": "可选：通过伪终端运行（Linux/macOS 使用 script，Windows 使用 winpty 或 PIBOT_PTY_WRAPPER）"}
+            "pty": {"type": "boolean", "description": "可选：通过伪终端运行（Linux/macOS 使用 script，Windows 使用 winpty 或 BOT_LAUNCHER_PTY_WRAPPER）"}
         }),
         &["command"],
     );
@@ -539,7 +539,7 @@ pub fn build_tools() -> Vec<ToolDef> {
         tool("browser_wait", "浏览器等待", "等待指定毫秒数，便于页面异步更新。", browser_wait_input, false, TrustLevel::Read, 15_000),
         tool("browser_close", "关闭浏览器", "关闭无头浏览器并清理临时配置目录。", empty.clone(), true, TrustLevel::Act, 15_000),
         tool("screenshot", "桌面截图", "截取当前桌面、指定窗口或区域为 PNG 并保存到会话工作目录；返回 screenshotId 与截图原点，可配合 pointer 的 screenshot_id 使用（Linux X11/Wayland、macOS、Windows 或外部适配器）。", screenshot_input, true, TrustLevel::Act, 20_000),
-        tool("screen_detect", "桌面视觉检测", "截取当前桌面/窗口/区域并调用本地视觉检测器（PIBOT_VISION_DETECTOR_CMD，可接 YOLO/RF-DETR/OmniParser 适配器），返回纯文本结构化检测项（id/label/confidence/box/center/text/clickable）及 screenshotId；center 为截图像素坐标，可直接传 pointer(screenshotId+center.x/y) 点击。未配置检测器返回 VISION_NOT_CONFIGURED。", screen_detect_input, true, TrustLevel::Act, 40_000),
+        tool("screen_detect", "桌面视觉检测", "截取当前桌面/窗口/区域并调用本地视觉检测器（BOT_LAUNCHER_VISION_DETECTOR_CMD，可接 YOLO/RF-DETR/OmniParser 适配器），返回纯文本结构化检测项（id/label/confidence/box/center/text/clickable）及 screenshotId；center 为截图像素坐标，可直接传 pointer(screenshotId+center.x/y) 点击。未配置检测器返回 VISION_NOT_CONFIGURED。", screen_detect_input, true, TrustLevel::Act, 40_000),
         tool("keys", "发送按键", "通过当前桌面后端发送按键组合/文本；支持 combo 数组和可选先激活目标应用/窗口（X11 原生，macOS/Windows/Wayland 可走适配器）。", keys_input, true, TrustLevel::Act, 20_000),
         tool("pointer", "鼠标操作", "移动鼠标、点击、双击、右键、拖拽或滚动；支持 screenshotId 截图内坐标校验（X11 原生，其他后端走适配器）。", pointer_input, true, TrustLevel::Act, 20_000),
         tool("ui_tree", "无障碍元素树", "列出桌面窗口（id/标题/类名/应用/pid/激活/最小化/位置）并读取目标窗口的 AT-SPI 无障碍元素树（role/name/value/actions/bounds/parent，密码框不返回 value）；支持 filter/max_nodes/app/window_id/title/depth。元素 id 仅在下次 ui_tree/screenshot 前有效。", ui_tree_input, false, TrustLevel::Read, 15_000),
@@ -556,8 +556,8 @@ pub fn build_tools() -> Vec<ToolDef> {
         tool("office_create", "创建文档", "创建基础 DOCX/XLSX/PPTX 或 Markdown/文本/CSV 文档。", office_create_input, true, TrustLevel::Act, 30_000),
         tool("office_edit", "编辑文档", "对 DOCX/XLSX/PPTX 执行基础段落/单元格/幻灯片修改。", office_edit_input, true, TrustLevel::Act, 30_000),
         tool("office_convert", "转换文档", "在 Markdown/文本/CSV/DOCX/XLSX 之间转换文档。", office_convert_input, true, TrustLevel::Act, 30_000),
-        tool("image_generation", "生成图片", "调用已配置的图片生成端点（PIBOT_IMAGE_ENDPOINT）并保存到工作目录。", image_generation_input, true, TrustLevel::Act, 120_000),
-        tool("video_generation", "生成视频", "调用已配置的视频生成端点（PIBOT_VIDEO_ENDPOINT）并保存到工作目录。", video_generation_input, true, TrustLevel::Act, 120_000),
+        tool("image_generation", "生成图片", "调用已配置的图片生成端点（BOT_LAUNCHER_IMAGE_ENDPOINT）并保存到工作目录。", image_generation_input, true, TrustLevel::Act, 120_000),
+        tool("video_generation", "生成视频", "调用已配置的视频生成端点（BOT_LAUNCHER_VIDEO_ENDPOINT）并保存到工作目录。", video_generation_input, true, TrustLevel::Act, 120_000),
         tool("background_command", "后台命令", "在会话工作目录中启动后台 shell 命令并返回 taskId/pid。", background_command_input, true, TrustLevel::Act, 15_000),
         tool("write_stdin", "写入进程输入", "向运行中的后台任务 stdin 写入文本，可同时关闭 stdin。", write_stdin_input, true, TrustLevel::Act, 10_000),
         tool("background_status", "后台任务状态", "读取后台任务状态、退出码和日志尾部。", background_task_input.clone(), false, TrustLevel::Read, 10_000),

@@ -304,7 +304,7 @@ pub(crate) async fn deliver_channel_reply(
             .http
             .post(&reply_url)
             .timeout(Duration::from_secs(10))
-            .header("X-Pibot-Channel", &channel.id)
+            .header("X-Bot-Launcher-Channel", &channel.id)
             .json(&payload)
             .send()
             .await;

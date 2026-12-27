@@ -18,7 +18,7 @@ pub(super) async fn comfyui_submit(
     let response = http
         .post(&url)
         .timeout(Duration::from_secs(30))
-        .json(&json!({"prompt": workflow, "client_id": "pibot-platformd"}))
+        .json(&json!({"prompt": workflow, "client_id": "bot-launcherd"}))
         .send()
         .await
         .map_err(|e| AppError::new(StatusCode::BAD_GATEWAY, "COMFYUI_UNREACHABLE", format!("ComfyUI 不可达: {e}")))?;
@@ -103,7 +103,7 @@ pub(super) async fn comfyui_execute(
 ) -> Result<Value, AppError> {
     let endpoint = endpoint
         .map(str::to_string)
-        .or_else(|| std::env::var("PIBOT_COMFYUI_ENDPOINT").ok())
+        .or_else(|| std::env::var("BOT_LAUNCHER_COMFYUI_ENDPOINT").ok())
         .filter(|v| !v.trim().is_empty())
         .ok_or_else(|| AppError::bad_request("COMFYUI_NOT_CONFIGURED", "未配置 ComfyUI endpoint"))?;
     let (prompt_id, endpoint) = comfyui_submit(state, Some(ctx), workflow, &endpoint).await?;

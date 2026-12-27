@@ -436,12 +436,12 @@ async fn run_active(pool: &SqlitePool, run_id: &str) -> Result<bool, sqlx::Error
 /// Wait until the screen is unlocked and the user has been idle long enough.
 /// Our own recent automation is exempt so consecutive model steps do not wait.
 pub async fn wait_for_user_idle(ctx: &ToolContext) -> Result<(), Error> {
-    let threshold_ms = std::env::var("PIBOT_COMPUTER_USER_IDLE_MS")
+    let threshold_ms = std::env::var("BOT_LAUNCHER_COMPUTER_USER_IDLE_MS")
         .ok()
         .and_then(|value| value.trim().parse::<u64>().ok())
         .unwrap_or(3000)
         .clamp(100, 60_000);
-    let wait_budget_secs = std::env::var("PIBOT_COMPUTER_USER_WAIT_SECS")
+    let wait_budget_secs = std::env::var("BOT_LAUNCHER_COMPUTER_USER_WAIT_SECS")
         .ok()
         .and_then(|value| value.trim().parse::<u64>().ok())
         .unwrap_or(600)

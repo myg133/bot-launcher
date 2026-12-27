@@ -1,6 +1,6 @@
 //! Rule-based memory extraction proposals for user confirmation.
 //!
-//! PiBot uses a model to extract long-term memories. This launcher keeps a
+//! BotLauncher uses a model to extract long-term memories. This launcher keeps a
 //! deterministic, side-effect-free first pass: user messages containing clear
 //! preference / instruction markers produce pending proposals which the user
 //! approves or rejects through the API/UI before they enter the memories table.

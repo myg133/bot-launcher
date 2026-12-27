@@ -7,7 +7,7 @@ use std::time::Duration;
 use super::view::PetView;
 
 pub(crate) const DEFAULT_BOT_ID: &str = "pi";
-pub(crate) const DEFAULT_BOT_NAME: &str = "Pi";
+pub(crate) const DEFAULT_BOT_NAME: &str = "Bot";
 pub(crate) const DEFAULT_BOT_COLOR: &str = "blue";
 pub(crate) const DEFAULT_URL: &str = "http://127.0.0.1:9300";
 pub(crate) const POLL_INTERVAL_MS: u64 = 800;
@@ -349,7 +349,7 @@ pub(crate) fn action_message(info: &PetInfo, is_default: bool) -> String {
             if is_default {
                 "正在思考…".to_string()
             } else if source == "ask_bot" {
-                "正在回复 pi 的消息…".to_string()
+                "正在回复 Bot 的消息…".to_string()
             } else if let Some(title) = title {
                 format!("正在处理：{title}")
             } else {
@@ -369,7 +369,7 @@ pub(crate) fn action_message(info: &PetInfo, is_default: bool) -> String {
             if is_default {
                 "完成啦 ✓".to_string()
             } else if source == "ask_bot" {
-                "已回复 pi".to_string()
+                "已回复 Bot".to_string()
             } else if let Some(title) = title {
                 format!("完成：{title}")
             } else {
@@ -462,9 +462,9 @@ pub(crate) struct TrackedPet {
 }
 
 pub(crate) fn spawn_poller(events: Sender<PetEvent>) {
-    let base = std::env::var("PIBOT_URL").unwrap_or_else(|_| DEFAULT_URL.to_string());
+    let base = std::env::var("BOT_LAUNCHER_URL").unwrap_or_else(|_| DEFAULT_URL.to_string());
     let _ = thread::Builder::new()
-        .name("pibot-pet-http".into())
+        .name("bot-launcher-pet-http".into())
         .spawn(move || loop {
             let snapshot = match crate::http::request(&base, "GET", "/api/pet/state", None) {
                 Ok(value) => PetSnapshot::from_value(value),

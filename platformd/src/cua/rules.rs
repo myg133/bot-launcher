@@ -17,11 +17,11 @@ fn parse_env_list(key: &str) -> Vec<String> {
 }
 
 pub fn env_blocked_apps() -> Vec<String> {
-    parse_env_list("PIBOT_COMPUTER_BLOCKED_APPS")
+    parse_env_list("BOT_LAUNCHER_COMPUTER_BLOCKED_APPS")
 }
 
 pub fn env_allowed_apps() -> Vec<String> {
-    parse_env_list("PIBOT_COMPUTER_ALLOWED_APPS")
+    parse_env_list("BOT_LAUNCHER_COMPUTER_ALLOWED_APPS")
 }
 
 pub async fn list_rules(pool: &SqlitePool) -> Result<Vec<AppRule>, sqlx::Error> {

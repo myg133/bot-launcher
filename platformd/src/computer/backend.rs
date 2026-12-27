@@ -14,7 +14,7 @@ pub(super) fn require_display() -> Result<String, String> {
 pub(super) fn require_x11_backend(action: &str) -> Result<(), String> {
     if platform::current() != PlatformKind::Linux {
         return Err(format!(
-            "当前平台不支持原生 X11 桌面操作（{action}）；请在 macOS/Windows/Wayland 配置 PIBOT_COMPUTER_ADAPTER_CMD 桌面适配器"
+            "当前平台不支持原生 X11 桌面操作（{action}）；请在 macOS/Windows/Wayland 配置 BOT_LAUNCHER_COMPUTER_ADAPTER_CMD 桌面适配器"
         ));
     }
     if std::env::var("DISPLAY")
@@ -23,7 +23,7 @@ pub(super) fn require_x11_backend(action: &str) -> Result<(), String> {
         || !platform::command_exists("xdotool")
     {
         return Err(format!(
-            "当前 Linux 桌面没有可用 X11/xdotool（{action}）；Wayland 或其他后端请配置 PIBOT_COMPUTER_ADAPTER_CMD"
+            "当前 Linux 桌面没有可用 X11/xdotool（{action}）；Wayland 或其他后端请配置 BOT_LAUNCHER_COMPUTER_ADAPTER_CMD"
         ));
     }
     Ok(())
@@ -42,7 +42,7 @@ pub async fn adapter_raw_call(
 }
 
 pub(super) fn adapter_command() -> Option<Vec<String>> {
-    let raw = std::env::var("PIBOT_COMPUTER_ADAPTER_CMD").ok()?;
+    let raw = std::env::var("BOT_LAUNCHER_COMPUTER_ADAPTER_CMD").ok()?;
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return None;
@@ -276,7 +276,7 @@ pub(super) fn windows_sendkeys_sequence(keys: Option<&str>, text: Option<&str>) 
 }
 
 pub(super) fn stub_backend() -> Option<String> {
-    std::env::var("PIBOT_COMPUTER_BACKEND")
+    std::env::var("BOT_LAUNCHER_COMPUTER_BACKEND")
         .ok()
         .filter(|value| {
             matches!(
@@ -300,7 +300,7 @@ pub fn detect_backends() -> Value {
         && std::env::var("WAYLAND_DISPLAY").map(|v| !v.trim().is_empty()).unwrap_or(false)
         && (binary_exists("grim") || adapter_configured);
     let stub = stub_backend();
-    let backend_override = std::env::var("PIBOT_COMPUTER_BACKEND")
+    let backend_override = std::env::var("BOT_LAUNCHER_COMPUTER_BACKEND")
         .ok()
         .filter(|value| !value.trim().is_empty());
     let active = stub.unwrap_or_else(|| {
@@ -322,8 +322,8 @@ pub fn detect_backends() -> Value {
             {"id": "wayland", "platform": "linux-wayland", "available": wayland_available, "tools": ["grim", "ydotool"], "adapterAvailable": adapter_configured},
             {"id": "macos", "platform": "macos", "available": platform == PlatformKind::MacOs, "adapter": "osascript", "nativeActions": ["screenshot", "keys", "open_app", "open_file"], "adapterAvailable": adapter_configured},
             {"id": "windows", "platform": "windows", "available": platform == PlatformKind::Windows, "adapter": "powershell", "nativeActions": ["screenshot", "keys", "open_app", "open_file"], "adapterAvailable": adapter_configured},
-            {"id": "adapter", "platform": platform.as_str(), "available": adapter_configured, "env": "PIBOT_COMPUTER_ADAPTER_CMD", "contract": "stdin JSON {action,...} → stdout JSON {ok,...}"},
-            {"id": "stub", "platform": "local-test", "available": true, "env": "PIBOT_COMPUTER_BACKEND=stub"},
+            {"id": "adapter", "platform": platform.as_str(), "available": adapter_configured, "env": "BOT_LAUNCHER_COMPUTER_ADAPTER_CMD", "contract": "stdin JSON {action,...} → stdout JSON {ok,...}"},
+            {"id": "stub", "platform": "local-test", "available": true, "env": "BOT_LAUNCHER_COMPUTER_BACKEND=stub"},
         ],
         "active": active
     })

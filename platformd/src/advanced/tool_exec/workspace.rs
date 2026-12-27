@@ -85,7 +85,7 @@ pub(super) async fn execute(
                 (
                     program,
                     "py",
-                    "import sys\nexec(compile(sys.stdin.read(), '<pibot>', 'exec'))",
+                    "import sys\nexec(compile(sys.stdin.read(), '<bot-launcher>', 'exec'))",
                     prefix,
                 )
             } else {
@@ -102,7 +102,7 @@ pub(super) async fn execute(
                     "",
                 )
             };
-            let file_name = format!(".pibot-run-{}.{ext}", uuid::Uuid::new_v4().simple());
+            let file_name = format!(".bot-launcher-run-{}.{ext}", uuid::Uuid::new_v4().simple());
             let script_path = resolve_ctx_write_path(ctx, &file_name)?;
             tokio::fs::create_dir_all(&ctx.workdir)
                 .await

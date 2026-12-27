@@ -3,12 +3,12 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-CONFIG="${PIBOT_CONFIG:-$ROOT/config.json}"
-BIN="${PIBOT_PLATFORMD:-$ROOT/target/release/pibot-platformd}"
-URL="${PIBOT_URL:-}"
+CONFIG="${BOT_LAUNCHER_CONFIG:-$ROOT/config.json}"
+BIN="${BOT_LAUNCHERD_BIN:-$ROOT/target/release/bot-launcherd}"
+URL="${BOT_LAUNCHER_URL:-}"
 
 if [ ! -x "$BIN" ]; then
-  echo "pibot-platformd 未构建: $BIN" >&2
+  echo "bot-launcherd 未构建: $BIN" >&2
   exit 1
 fi
 if [ ! -f "$CONFIG" ]; then
@@ -38,12 +38,12 @@ for _ in $(seq 1 60); do
     exit 0
   fi
   if ! kill -0 "$pid" 2>/dev/null; then
-    echo "pibot-platformd 启动失败，日志: $ROOT/.cache/platformd.log" >&2
+    echo "bot-launcherd 启动失败，日志: $ROOT/.cache/platformd.log" >&2
     tail -n 20 "$ROOT/.cache/platformd.log" >&2 || true
     exit 1
   fi
   sleep 0.1
 done
 
-echo "pibot-platformd 未在超时内就绪（$URL）" >&2
+echo "bot-launcherd 未在超时内就绪（$URL）" >&2
 exit 1

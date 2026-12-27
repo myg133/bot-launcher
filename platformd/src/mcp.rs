@@ -29,7 +29,7 @@ impl McpSession {
             return Err("MCP server command 不能为空".into());
         }
         let mut command = if server.sandbox {
-            let workdir = std::env::temp_dir().join(format!("pibot-mcp-{}", server.id));
+            let workdir = std::env::temp_dir().join(format!("bot-launcher-mcp-{}", server.id));
             tokio::fs::create_dir_all(&workdir)
                 .await
                 .map_err(|e| format!("创建 MCP 沙箱目录失败: {e}"))?;
@@ -80,7 +80,7 @@ impl McpSession {
                 json!({
                     "protocolVersion": "2024-11-05",
                     "capabilities": {},
-                    "clientInfo": {"name": "pibot-platformd", "version": "0.1.0"}
+                    "clientInfo": {"name": "bot-launcherd", "version": "0.1.0"}
                 }),
             )
             .await?;

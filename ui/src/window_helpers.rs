@@ -85,7 +85,7 @@ fn apply_window_drag(class: &str, sides: Option<ResizeSides>) {
         return;
     };
     let _ = std::thread::Builder::new()
-        .name("pibot-window-drag".into())
+        .name("bot-launcher-window-drag".into())
         .spawn(move || {
             use x11rb::connection::Connection;
             use x11rb::protocol::xproto::{ConfigureWindowAux, ConnectionExt, KeyButMask};
@@ -218,7 +218,7 @@ pub(crate) fn begin_window_move(window: &mut Window) {
     #[cfg(target_os = "linux")]
     {
         let _ = window;
-        apply_window_drag("^pibot-launcher$", None);
+        apply_window_drag("^bot-launcher-ui$", None);
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -230,7 +230,7 @@ pub(crate) fn begin_pet_move(window: &mut Window) {
     #[cfg(target_os = "linux")]
     {
         let _ = window;
-        apply_window_drag("^pibot-pet$", None);
+        apply_window_drag("^bot-launcher-pet$", None);
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -242,7 +242,7 @@ pub(crate) fn begin_window_resize(window: &mut Window, edge: ResizeEdge) {
     #[cfg(target_os = "linux")]
     {
         let _ = window;
-        apply_window_drag("^pibot-launcher$", Some(resize_sides(edge)));
+        apply_window_drag("^bot-launcher-ui$", Some(resize_sides(edge)));
     }
     #[cfg(not(target_os = "linux"))]
     {

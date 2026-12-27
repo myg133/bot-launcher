@@ -186,8 +186,8 @@ pub async fn delete_memory(pool: &SqlitePool, id: &str) -> Result<bool, sqlx::Er
     Ok(result.rows_affected() > 0)
 }
 
-pub const AGENTS_MEMORY_START: &str = "<!-- pibot:memory:start -->";
-pub const AGENTS_MEMORY_END: &str = "<!-- pibot:memory:end -->";
+pub const AGENTS_MEMORY_START: &str = "<!-- bot-launcher:memory:start -->";
+pub const AGENTS_MEMORY_END: &str = "<!-- bot-launcher:memory:end -->";
 
 pub(super) fn format_memory_line(memory: &MemoryRow) -> String {
     let mut line = format!("[{}] {}", memory.category, memory.text);
@@ -257,7 +257,7 @@ pub async fn sync_project_memory_file(pool: &SqlitePool, workdir: &str) -> Resul
     } else {
         let mut block = String::new();
         block.push_str(AGENTS_MEMORY_START);
-        block.push_str("\n## Pi 项目记忆\n\n");
+        block.push_str("\n## 项目记忆\n\n");
         for memory in &memories {
             block.push_str(&format!("- {}\n", format_memory_line(memory)));
         }

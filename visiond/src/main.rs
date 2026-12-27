@@ -1,4 +1,4 @@
-//! Optional Rust ONNX vision worker for Pi Launcher.
+//! Optional Rust ONNX vision worker for Bot Launcher.
 //!
 //! Implements the same stdio JSON/JSONL detector protocol as
 //! `platformd/src/vision.rs` without Python or a Python ML runtime:
@@ -103,7 +103,7 @@ struct DetOut {
 }
 
 fn usage() -> &'static str {
-    "pibot-visiond [--model <model.onnx>] [--backend auto|yolo|rfdetr]\n\
+    "bot-launcher-visiond [--model <model.onnx>] [--backend auto|yolo|rfdetr]\n\
      \x20 [--labels <labels.txt>] [--config <rfdetr-config.json>]\n\
      \x20 [--aux-model <extra.onnx> [--aux-labels <txt>] [--aux-confidence 0.2] [--aux-input-size 640]]\n\
      \x20 [--input-size 640|384] [--confidence 0.25] [--iou 0.45] [--threads 2]\n\
@@ -396,7 +396,7 @@ impl YoloSession {
                 }
             }
         }
-        if std::env::var_os("PIBOT_VISION_DEBUG").is_some() {
+        if std::env::var_os("BOT_LAUNCHER_VISION_DEBUG").is_some() {
             let mut max_class = 0.0_f32;
             let mut best_item = 0usize;
             let mut best_class = 0usize;
@@ -592,7 +592,7 @@ fn build_session(
 impl Engine {
     fn load(config: &Config) -> Result<Self, String> {
         let environment = ort::init()
-            .with_name("pibot-visiond")
+            .with_name("bot-launcher-visiond")
             .build()
             .map_err(|error| format!("初始化 ONNX Runtime 失败: {error}"))?;
         let detector = if let Some(path) = config.model.as_deref() {

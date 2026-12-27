@@ -13,7 +13,7 @@ impl Launcher {
         let resident = initial.resident;
         let (cmd_tx, cmd_rx) = mpsc::channel();
         let base_url =
-            std::env::var("PIBOT_URL").unwrap_or_else(|_| worker::DEFAULT_URL.to_string());
+            std::env::var("BOT_LAUNCHER_URL").unwrap_or_else(|_| worker::DEFAULT_URL.to_string());
         worker::spawn(base_url, cmd_rx, event_tx.clone());
         ipc::spawn_listener(control_listener, event_tx);
 
@@ -846,7 +846,7 @@ impl Launcher {
                 return false;
             }
             std::process::Command::new("i3-msg")
-                .args(["-q", "[class=\"pibot-launcher\"] move scratchpad"])
+                .args(["-q", "[class=\"bot-launcher-ui\"] move scratchpad"])
                 .status()
                 .map(|status| status.success())
                 .unwrap_or(false)

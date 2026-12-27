@@ -1,4 +1,4 @@
-//! PiBot-aligned capability storage and prompt assembly:
+//! BotLauncher-aligned capability storage and prompt assembly:
 //! bots / groups / skills / memories / knowledge / routines / todos.
 
 mod bots;

@@ -75,7 +75,7 @@ pub(crate) async fn session_workdir_path(state: &AppState, session_id: &str) -> 
 pub(crate) async fn health() -> Json<Value> {
     Json(json!({
         "ok": true,
-        "service": "pibot-platformd",
+        "service": "bot-launcherd",
         "protocolVersion": PROTOCOL_VERSION,
         "platform": platform::current().as_str(),
     }))

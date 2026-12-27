@@ -89,7 +89,7 @@ fn parse_args() -> Result<Options, String> {
             }
             "--help" | "-h" => {
                 println!(
-                    "pibot-pack [--platform linux|windows|macos] [--arch x64|arm64] [--version X]\n  [--profile release] [--root PATH] [--out PATH] [--sidecar-bin PATH]\n  [--allow-missing-sidecar] [--visiond-bin PATH] [--models-dir PATH] [--no-zip]"
+                    "bot-launcher-pack [--platform linux|windows|macos] [--arch x64|arm64] [--version X]\n  [--profile release] [--root PATH] [--out PATH] [--sidecar-bin PATH]\n  [--allow-missing-sidecar] [--visiond-bin PATH] [--models-dir PATH] [--no-zip]"
                 );
                 std::process::exit(0);
             }
@@ -199,7 +199,7 @@ fn write_config(stage: &Path, options: &Options, visiond_included: bool) -> Resu
     sidecar["workRoot"] = json!("../data/sidecar-work");
     let vision = ensure_object(&mut config, "vision")?;
     if visiond_included {
-        vision["workerBinary"] = json!(format!("../bin/pibot-visiond{suffix}"));
+        vision["workerBinary"] = json!(format!("../bin/bot-launcher-visiond{suffix}"));
     }
     if options.models_dir.is_some() {
         vision["modelDir"] = json!("../models");
@@ -249,12 +249,12 @@ fn write_config(stage: &Path, options: &Options, visiond_included: bool) -> Resu
 fn write_readme(stage: &Path, options: &Options) -> Result<(), String> {
     let content = if options.platform == "windows" {
         format!(
-            "PiBot {} ({}-{})\n\nQuick start:\n  pibot.exe                      start supervisor, tray, platformd and integrated UI (with pet)\n  pibot.exe doctor               diagnose install, config, logs and services\n  pibot.exe doctor --json        machine-readable diagnostics\n  pibot.exe toggle-quick         show/hide quick chat bubble\n  pibot.exe show-full            open full window\n  pibot.exe show-settings        open settings\n  pibot.exe status               show service status\n  pibot.exe stop                 stop supervisor and all services\n  pibot.exe install              enable Windows login autostart\n  pibot.exe uninstall            remove Windows login autostart\n\nPackage validation:\n  powershell -ExecutionPolicy Bypass -File scripts\\verify-package.ps1\n  powershell -ExecutionPolicy Bypass -File scripts\\verify-windows.ps1 -Exercise\n\nMove the whole folder to migrate configuration and data. Keep config/, data/,\nlogs/ and models/ together. Logs rotate automatically (default 5 MiB, 3 backups;\noverride with PIBOT_LOG_MAX_BYTES). External engines (pi, omp, mcode) are not\nbundled; install them separately and make sure they are on PATH.\nSee licenses/ for third-party and project licenses.\n",
+            "BotLauncher {} ({}-{})\n\nQuick start:\n  bot-launcher.exe                      start supervisor, tray, platformd and integrated UI (with pet)\n  bot-launcher.exe doctor               diagnose install, config, logs and services\n  bot-launcher.exe doctor --json        machine-readable diagnostics\n  bot-launcher.exe toggle-quick         show/hide quick chat bubble\n  bot-launcher.exe show-full            open full window\n  bot-launcher.exe show-settings        open settings\n  bot-launcher.exe status               show service status\n  bot-launcher.exe stop                 stop supervisor and all services\n  bot-launcher.exe install              enable Windows login autostart\n  bot-launcher.exe uninstall            remove Windows login autostart\n\nPackage validation:\n  powershell -ExecutionPolicy Bypass -File scripts\\verify-package.ps1\n  powershell -ExecutionPolicy Bypass -File scripts\\verify-windows.ps1 -Exercise\n\nMove the whole folder to migrate configuration and data. Keep config/, data/,\nlogs/ and models/ together. Logs rotate automatically (default 5 MiB, 3 backups;\noverride with BOT_LAUNCHER_LOG_MAX_BYTES). External engines (pi, omp, mcode) are not\nbundled; install them separately and make sure they are on PATH.\nSee licenses/ for third-party and project licenses.\n",
             options.version, options.platform, options.arch
         )
     } else {
         format!(
-            "PiBot {} ({}-{})\n\nQuick start:\n  ./pibot                        start supervisor, platformd and integrated UI (with pet)\n  ./pibot launch                 start supervisor or focus the full window\n  ./pibot doctor                 diagnose install, config, logs and services\n  ./pibot doctor --json          machine-readable diagnostics\n  ./pibot toggle-quick           show/hide quick chat bubble\n  ./pibot show-full              open full window\n  ./pibot show-settings          open settings\n  ./pibot status                 show service status\n  ./pibot stop | quit | exit     completely exit supervisor, platformd and UI\n  ./pibot install                create XDG autostart and app menu launcher\n  ./pibot uninstall              remove XDG autostart and app menu launcher\n\nPackage validation:\n  ./scripts/verify-package.sh --root .\n\nOn XFCE, start/install registers the ui.hotkey shortcut automatically and\nenables the xfwm4 compositor when needed so the pet has no black background.\nLogs rotate automatically (default 5 MiB, 3 backups; override with\nPIBOT_LOG_MAX_BYTES). Keep config/, data/, logs/ and models/ together when\nmoving the package. External engines (pi, omp, mcode) are not bundled.\nSee licenses/ for third-party and project licenses.\n",
+            "BotLauncher {} ({}-{})\n\nQuick start:\n  ./bot-launcher                        start supervisor, platformd and integrated UI (with pet)\n  ./bot-launcher launch                 start supervisor or focus the full window\n  ./bot-launcher doctor                 diagnose install, config, logs and services\n  ./bot-launcher doctor --json          machine-readable diagnostics\n  ./bot-launcher toggle-quick           show/hide quick chat bubble\n  ./bot-launcher show-full              open full window\n  ./bot-launcher show-settings          open settings\n  ./bot-launcher status                 show service status\n  ./bot-launcher stop | quit | exit     completely exit supervisor, platformd and UI\n  ./bot-launcher install                create XDG autostart and app menu launcher\n  ./bot-launcher uninstall              remove XDG autostart and app menu launcher\n\nPackage validation:\n  ./scripts/verify-package.sh --root .\n\nOn XFCE, start/install registers the ui.hotkey shortcut automatically and\nenables the xfwm4 compositor when needed so the pet has no black background.\nLogs rotate automatically (default 5 MiB, 3 backups; override with\nBOT_LAUNCHER_LOG_MAX_BYTES). Keep config/, data/, logs/ and models/ together when\nmoving the package. External engines (pi, omp, mcode) are not bundled.\nSee licenses/ for third-party and project licenses.\n",
             options.version, options.platform, options.arch
         )
     };
@@ -331,8 +331,8 @@ fn is_executable(path: &Path, relative: &Path) -> bool {
         }
     }
     let text = relative.to_string_lossy().replace('\\', "/");
-    text == "pibot"
-        || text == "pibot.exe"
+    text == "bot-launcher"
+        || text == "bot-launcher.exe"
         || text.starts_with("bin/")
         || text.starts_with("scripts/")
 }
@@ -405,14 +405,14 @@ fn run(options: &Options) -> Result<(), String> {
         .join("target")
         .join(&options.profile);
     let core_bins = [
-        ("pibot", target.join(format!("pibot{suffix}"))),
+        ("bot-launcher", target.join(format!("bot-launcher{suffix}"))),
         (
-            "pibot-platformd",
-            target.join(format!("pibot-platformd{suffix}")),
+            "bot-launcherd",
+            target.join(format!("bot-launcherd{suffix}")),
         ),
         (
-            "pibot-launcher",
-            ui_target.join(format!("pibot-launcher{suffix}")),
+            "bot-launcher-ui",
+            ui_target.join(format!("bot-launcher-ui{suffix}")),
         ),
     ];
     for (_, path) in &core_bins {
@@ -424,7 +424,7 @@ fn run(options: &Options) -> Result<(), String> {
         }
     }
     let folder_name = format!(
-        "PiBot-{}-{}-{}",
+        "BotLauncher-{}-{}-{}",
         options.version, options.platform, options.arch
     );
     let stage = options.out.join(&folder_name);
@@ -435,12 +435,12 @@ fn run(options: &Options) -> Result<(), String> {
     fs::create_dir_all(&stage)
         .map_err(|error| format!("创建打包目录 {} 失败: {error}", stage.display()))?;
     copy_file(
-        &target.join(format!("pibot{suffix}")),
-        &stage.join(format!("pibot{suffix}")),
+        &target.join(format!("bot-launcher{suffix}")),
+        &stage.join(format!("bot-launcher{suffix}")),
         true,
     )?;
     for (name, path) in &core_bins {
-        if *name == "pibot" {
+        if *name == "bot-launcher" {
             continue;
         }
         copy_file(
@@ -453,7 +453,7 @@ fn run(options: &Options) -> Result<(), String> {
         .sidecar_bin
         .clone()
         .or_else(|| {
-            std::env::var("PIBOT_SIDECAR_BIN")
+            std::env::var("BOT_LAUNCHER_SIDECAR_BIN")
                 .ok()
                 .filter(|value| !value.trim().is_empty())
                 .map(PathBuf::from)
@@ -487,7 +487,7 @@ fn run(options: &Options) -> Result<(), String> {
     let visiond_included = if let Some(path) = &options.visiond_bin {
         copy_file(
             path,
-            &stage.join("bin").join(format!("pibot-visiond{suffix}")),
+            &stage.join("bin").join(format!("bot-launcher-visiond{suffix}")),
             true,
         )?;
         true
@@ -515,8 +515,8 @@ fn run(options: &Options) -> Result<(), String> {
         }
     } else {
         for script in [
-            "pibot-daemon.ps1",
-            "pibot-toggle.ps1",
+            "bot-launcher-daemon.ps1",
+            "bot-launcher-toggle.ps1",
             "verify-package.ps1",
             "verify-windows.ps1",
         ] {
@@ -583,12 +583,12 @@ fn main() {
     let options = match parse_args() {
         Ok(options) => options,
         Err(error) => {
-            eprintln!("pibot-pack: {error}");
+            eprintln!("bot-launcher-pack: {error}");
             std::process::exit(2);
         }
     };
     if let Err(error) = run(&options) {
-        eprintln!("pibot-pack: {error}");
+        eprintln!("bot-launcher-pack: {error}");
         std::process::exit(1);
     }
 }

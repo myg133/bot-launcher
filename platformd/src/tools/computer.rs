@@ -34,7 +34,7 @@ pub(super) async fn execute(
             if !crate::vision::is_configured() {
                 return Err(tool_error(
                     "VISION_NOT_CONFIGURED",
-                    "未配置本地视觉检测器：设置 PIBOT_VISION_DETECTOR_CMD 为支持 stdin JSON → stdout JSON 的检测适配器（YOLO/RF-DETR/OmniParser 等）",
+                    "未配置本地视觉检测器：设置 BOT_LAUNCHER_VISION_DETECTOR_CMD 为支持 stdin JSON → stdout JSON 的检测适配器（YOLO/RF-DETR/OmniParser 等）",
                     false,
                 ));
             }

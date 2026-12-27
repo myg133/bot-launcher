@@ -47,7 +47,7 @@ fn resolve_relative(base: &Path, raw: &str) -> PathBuf {
 
 fn writable_probe(dir: &Path) -> bool {
     let name = format!(
-        ".pibot-write-probe-{}-{}",
+        ".bot-launcher-write-probe-{}-{}",
         std::process::id(),
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -244,7 +244,7 @@ pub fn run_doctor(layout: &Layout, json_output: bool) -> i32 {
         } else {
             warn(
                 "desktop-launcher",
-                format!("not installed ({}, run pibot install)", path.display()),
+                format!("not installed ({}, run bot-launcher install)", path.display()),
             )
         });
     }
@@ -277,7 +277,7 @@ pub fn run_doctor(layout: &Layout, json_output: bool) -> i32 {
             serde_json::to_string_pretty(&report).unwrap_or_else(|_| "{}".to_string())
         );
     } else {
-        println!("pibot {version} ({}-{})", std::env::consts::OS, std::env::consts::ARCH);
+        println!("bot-launcher {version} ({}-{})", std::env::consts::OS, std::env::consts::ARCH);
         println!("root: {}", layout.root.display());
         println!("config: {}", layout.config_path.display());
         println!("data: {}", layout.data_dir.display());

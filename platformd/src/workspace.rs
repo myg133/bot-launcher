@@ -1,6 +1,6 @@
 //! Workspace plan/state files for long-running workflow tasks.
 //!
-//! Files live under `<workdir>/.pibot/`:
+//! Files live under `<workdir>/.bot-launcher/`:
 //! - `plan.json`: step list and status previews
 //! - `state.json`: current run progress + compressed completed-step summaries
 //! - `PLAN.md`: human-readable plan rendered from the two JSON files
@@ -14,8 +14,8 @@ const CONTEXT_BUDGET_CHARS: usize = 3000;
 const SUMMARY_LIMIT_CHARS: usize = 500;
 const PREVIEW_LIMIT_CHARS: usize = 1200;
 
-fn pibot_dir(workdir: &Path) -> PathBuf {
-    workdir.join(".pibot")
+fn bot_launcher_dir(workdir: &Path) -> PathBuf {
+    workdir.join(".bot-launcher")
 }
 
 fn workflow_step_id(def: &Value, index: usize) -> String {
@@ -162,7 +162,7 @@ async fn write_json(path: &Path, value: &Value) -> Result<(), String> {
 }
 
 async fn write_plan_bundle(workdir: &Path, plan: &Value, state: &Value) -> Result<(), String> {
-    let dir = pibot_dir(workdir);
+    let dir = bot_launcher_dir(workdir);
     tokio::fs::create_dir_all(&dir)
         .await
         .map_err(|error| format!("创建 {} 失败: {error}", dir.display()))?;
@@ -227,7 +227,7 @@ pub async fn record_step_completed(
     output: &Value,
     next_index: Option<usize>,
 ) -> Result<(), String> {
-    let dir = pibot_dir(workdir);
+    let dir = bot_launcher_dir(workdir);
     let now = iso_now();
     let mut plan = match read_json_file(&dir.join("plan.json")).await {
         Some(plan) if plan.get("runId").and_then(Value::as_str) == Some(run_id) => plan,
@@ -311,7 +311,7 @@ pub async fn set_step_progress(
     step_index: usize,
     status: &str,
 ) -> Result<(), String> {
-    let dir = pibot_dir(workdir);
+    let dir = bot_launcher_dir(workdir);
     let Some(mut plan) = read_json_file(&dir.join("plan.json")).await else {
         return Ok(());
     };
@@ -344,7 +344,7 @@ pub async fn set_step_progress(
 }
 
 pub async fn set_run_status(workdir: &Path, run_id: &str, status: &str) -> Result<(), String> {
-    let dir = pibot_dir(workdir);
+    let dir = bot_launcher_dir(workdir);
     let Some(mut plan) = read_json_file(&dir.join("plan.json")).await else {
         return Ok(());
     };
@@ -371,7 +371,7 @@ pub async fn stage_context_for_step(
     run_id: &str,
     step_index: usize,
 ) -> String {
-    let dir = pibot_dir(workdir);
+    let dir = bot_launcher_dir(workdir);
     let Some(plan) = read_json_file(&dir.join("plan.json")).await else {
         return String::new();
     };
@@ -395,7 +395,7 @@ pub async fn stage_context_for_step(
         });
     let mut context = format!(
         "## 工作区计划与上下文（压缩）\n\
-         - 计划文件: .pibot/plan.json / .pibot/state.json / .pibot/PLAN.md\n\
+         - 计划文件: .bot-launcher/plan.json / .bot-launcher/state.json / .bot-launcher/PLAN.md\n\
          - 当前步骤: [{}/{}] {}\n\
          - 已完成步骤摘要（压缩上下文，预算 {} 字）:",
         step_index + 1,
