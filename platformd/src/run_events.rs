@@ -22,6 +22,27 @@ pub(super) fn preview_json(value: &Value) -> String {
     preview_json_limit(value, 500)
 }
 
+fn normalize_engine_error(mut error: Error) -> Error {
+    if error.code == "AGENT_EXIT_NONZERO" && error.message.contains("MODEL_CREDENTIAL_UNAVAILABLE") {
+        let credential = error
+            .message
+            .find("模型凭据 ")
+            .map(|pos| &error.message[pos + "模型凭据 ".len()..])
+            .and_then(|rest| rest.split_whitespace().next())
+            .map(|name| name.trim_end_matches(['，', '。', ':', '：', '"']))
+            .filter(|name| !name.is_empty())
+            .map(str::to_string);
+        error.code = "MODEL_CREDENTIAL_UNAVAILABLE".into();
+        error.message = match credential {
+            Some(name) => format!("模型凭据 {name} 未配置或已被删除。请在「功能中心 → Agent」中点击「更新 API Key」重新保存。"),
+            None => "模型凭据未配置或已被删除。请在「功能中心 → Agent」中点击「更新 API Key」重新保存。".into(),
+        };
+        error.details = None;
+        error.retryable = Some(false);
+    }
+    error
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn record_run_event(
     pool: &SqlitePool,
@@ -234,6 +255,7 @@ pub(super) async fn handle_settled(
         return serde_json::to_value(ok_receipt(&cb_id))
             .map_err(|_| AppError::internal());
     }
+    let settled_error = settled.error.clone().map(normalize_engine_error);
     use agent_sidecar_contracts::SettledEventRuntimeStatus as RS;
     let now = iso_now();
     let usage_json = settled
@@ -249,10 +271,11 @@ pub(super) async fn handle_settled(
     let stored_error: Option<Error> = run
         .error_json
         .as_deref()
-        .and_then(|text| serde_json::from_str(text).ok());
+        .and_then(|text| serde_json::from_str(text).ok())
+        .map(normalize_engine_error);
 
     if final_status == "failed" {
-        let effective_error = stored_error.clone().or_else(|| settled.error.clone());
+        let effective_error = stored_error.clone().or_else(|| settled_error.clone());
         if effective_error
             .as_ref()
             .map(|error| error.code == "SESSION_HISTORY_UNAVAILABLE")
@@ -279,7 +302,7 @@ pub(super) async fn handle_settled(
             })
         } else {
             stored_error
-                .or_else(|| settled.error.clone())
+                .or_else(|| settled_error.clone())
                 .or(Some(Error {
                     code: "RUN_FAILED".into(),
                     message: "引擎执行失败".into(),
@@ -294,8 +317,7 @@ pub(super) async fn handle_settled(
         "failed" => final_error
             .as_ref()
             .and_then(|e| serde_json::to_string(e).ok()),
-        "cancelled" | "suspended" => settled
-            .error
+        "cancelled" | "suspended" => settled_error
             .as_ref()
             .and_then(|e| serde_json::to_string(e).ok())
             .or_else(|| run.error_json.clone()),
@@ -580,5 +602,25 @@ fn validate_value(schema: &Value, value: &Value, path: &str, violations: &mut Ve
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_missing_model_credential_error() {
+        let error = Error {
+            code: "AGENT_EXIT_NONZERO".into(),
+            message: "MCP: advisory | pi 请求失败: 503: {\"code\":\"MODEL_CREDENTIAL_UNAVAILABLE\",\"message\":\"模型凭据 TOKENPLAN_1 未配置或已被删除\"}".into(),
+            details: None,
+            retryable: Some(false),
+        };
+        let normalized = normalize_engine_error(error);
+        assert_eq!(normalized.code, "MODEL_CREDENTIAL_UNAVAILABLE");
+        assert!(normalized.message.contains("TOKENPLAN_1"));
+        assert!(normalized.message.contains("更新 API Key"));
+        assert!(!normalized.message.contains("MCP:"));
     }
 }

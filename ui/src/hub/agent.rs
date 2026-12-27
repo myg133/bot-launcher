@@ -277,6 +277,16 @@ impl Launcher {
                     .child("暂无模型 Provider。点击右上角「新增」选择 OpenAI / Anthropic / DeepSeek / OpenRouter / Ollama 等预设，或填写自定义兼容服务。"),
             );
         }
+        let secret_entries = data
+            .pointer("/secrets/entries")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let secret_names: Vec<String> = secret_entries
+            .iter()
+            .filter_map(|secret| secret.get("name").and_then(Value::as_str))
+            .map(str::to_string)
+            .collect();
         for provider in providers {
             let id = text_of(&provider, "id");
             let name = text_of(&provider, "name");
@@ -284,6 +294,8 @@ impl Launcher {
             let base_url = text_of(&provider, "baseUrl");
             let token_env = text_of(&provider, "tokenEnv");
             let provider_default_model = text_of(&provider, "defaultModel");
+            let key_missing = !token_env.is_empty()
+                && !secret_names.iter().any(|name| name == &token_env);
             let enabled = provider
                 .get("enabled")
                 .and_then(Value::as_bool)
@@ -331,6 +343,9 @@ impl Launcher {
             }
             if !enabled {
                 title_row = title_row.child(agent_badge("已停用", DANGER));
+            }
+            if key_missing {
+                title_row = title_row.child(agent_badge("缺少密钥", DANGER));
             }
             let mut meta_parts = Vec::new();
             if !base_url.is_empty() {
@@ -430,11 +445,6 @@ impl Launcher {
             list = list.child(card);
         }
 
-        let secret_entries = data
-            .pointer("/secrets/entries")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
         list = list.child(agent_section(
             "API 密钥（本地加密存储）",
             "已加密保存到本地密钥库，重启保留；不回显、不写日志，也不会下发到 sidecar。",

@@ -262,7 +262,7 @@ if ! jq -e '.mcpServers.platform.command' "$mcp_config" >/dev/null 2>&1; then
   echo "mcp.json has no platform MCP server; refusing to run pi" >&2
   exit 2
 fi
-jq '{settings: ((.settings // {}) + {disableProxyTool: true}), mcpServers: {platform: .mcpServers.platform}}' \
+jq '{settings: ((.settings // {}) + {disableProxyTool: true, warnOnLargeDirectTools: false}), mcpServers: {platform: .mcpServers.platform}}' \
   "$mcp_config" > "$sanitized_mcp" || exit 2
 
 raw_file=""
