@@ -64,11 +64,13 @@ impl Launcher {
         let provider_token_env_input =
             cx.new(|cx| TextInput::new("Token 环境变量名（可选）", "", window, cx));
         let provider_api_key_input =
-            cx.new(|cx| TextInput::new("API Key（仅内存，可选）", "", window, cx));
+            cx.new(|cx| TextInput::new("API Key（加密保存，可选）", "", window, cx));
         let provider_price_in_input =
             cx.new(|cx| TextInput::new("输入价格（微单位/1K tokens）", "", window, cx));
         let provider_price_out_input =
             cx.new(|cx| TextInput::new("输出价格（微单位/1K tokens）", "", window, cx));
+        let secret_edit_input =
+            cx.new(|cx| TextInput::new("新的 API Key（加密保存，不回显）", "", window, cx));
         let focus_handle = cx.focus_handle();
         let activation_subscription = cx.observe_window_activation(window, |this, window, cx| {
             let active = window.is_window_active();
@@ -206,6 +208,8 @@ impl Launcher {
             provider_api_key_input,
             provider_price_in_input,
             provider_price_out_input,
+            secret_edit_name: None,
+            secret_edit_input,
             group_coordinator: None,
             group_members: Vec::new(),
             hub_bot_model: String::new(),
@@ -457,6 +461,19 @@ impl Launcher {
                             self.hub_error = Some(format!("内置 Bot 模板加载失败：{error}"));
                         }
                     },
+                    "secret_update" => match result {
+                        Ok(_) => {
+                            self.hub_notice = Some("API Key 已更新并加密保存".into());
+                            self.hub_error = None;
+                            self.secret_edit_name = None;
+                            TextInput::clear(&self.secret_edit_input, cx);
+                            self.load_hub_tab(cx);
+                        }
+                        Err(error) => {
+                            self.hub_notice = None;
+                            self.hub_error = Some(error);
+                        }
+                    },
                     "hub_mutation" => match result {
                         Ok(value) => {
                             self.hub_notice = Some(
@@ -478,6 +495,8 @@ impl Launcher {
                             TextInput::clear(&self.hub_content_input, cx);
                             TextInput::clear(&self.hub_extra_input, cx);
                             self.clear_provider_inputs(cx);
+                            self.secret_edit_name = None;
+                            TextInput::clear(&self.secret_edit_input, cx);
                             let _ = self.cmd_tx.send(Command::Refresh);
                             self.load_hub_tab(cx);
                         }
@@ -497,6 +516,8 @@ impl Launcher {
                             TextInput::clear(&self.hub_content_input, cx);
                             TextInput::clear(&self.hub_extra_input, cx);
                             self.clear_provider_inputs(cx);
+                            self.secret_edit_name = None;
+                            TextInput::clear(&self.secret_edit_input, cx);
                             let _ = self.cmd_tx.send(Command::Refresh);
                             self.load_hub_tab(cx);
                         }

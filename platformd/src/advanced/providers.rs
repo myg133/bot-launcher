@@ -174,7 +174,7 @@ pub struct RuntimeResolution {
     pub engine: String,
     pub model_id: Option<String>,
     pub base_url: Option<String>,
-    pub model_token: Option<String>,
+    pub model_token_env: Option<String>,
     pub input_price_micros_per_1k: u64,
     pub output_price_micros_per_1k: u64,
 }
@@ -225,15 +225,11 @@ pub async fn resolve_runtime(
             }
         }
     }
-    let model_token = token_env
-        .as_deref()
-        .filter(|name| !name.trim().is_empty())
-        .and_then(lookup_secret);
     RuntimeResolution {
         engine,
         model_id,
         base_url,
-        model_token,
+        model_token_env: token_env.filter(|name| !name.trim().is_empty()),
         input_price_micros_per_1k: input_price,
         output_price_micros_per_1k: output_price,
     }
@@ -536,9 +532,10 @@ pub(super) async fn put_secret_handler(
     Ok(Json(json!({"ok": true, "name": name, "masked": "********"})))
 }
 
-pub(super) async fn delete_secret_handler(Path(name): Path<String>) -> Json<Value> {
-    let deleted = secret_delete(&name);
-    Json(json!({"ok": true, "deleted": deleted}))
+pub(super) async fn delete_secret_handler(Path(name): Path<String>) -> Result<Json<Value>, AppError> {
+    let deleted = secret_delete(&name)
+        .map_err(|message| AppError::internal_with_message("SECRET_VAULT_WRITE", message))?;
+    Ok(Json(json!({"ok": true, "deleted": deleted})))
 }
 
 pub(super) async fn list_usage_handler(

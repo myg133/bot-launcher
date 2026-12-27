@@ -79,7 +79,9 @@ pub use memory::{
 pub use providers::{record_usage, resolve_runtime, session_cost_micros};
 pub use routes::routes;
 pub use schema::migrate;
-pub use secrets::{lookup_secret, masked_vault_info, secret_delete, secret_set};
+pub use secrets::{
+    init_secret_vault, lookup_secret, masked_vault_info, secret_delete, secret_set,
+};
 pub use startup::{routine_preauth_for_session, startup};
 pub(crate) use tasks::session_task_values;
 pub use tool_defs::build_tools;

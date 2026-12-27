@@ -71,6 +71,28 @@ fn default_delivery() -> String {
     "callback".to_string()
 }
 
+fn default_model_proxy_grace() -> u32 {
+    300
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelProxyConfig {
+    #[serde(default = "default_model_proxy_grace")]
+    pub token_grace_seconds: u32,
+    #[serde(default)]
+    pub advertise_url: Option<String>,
+}
+
+impl Default for ModelProxyConfig {
+    fn default() -> Self {
+        Self {
+            token_grace_seconds: default_model_proxy_grace(),
+            advertise_url: None,
+        }
+    }
+}
+
 fn default_sidecar_url() -> String {
     "http://127.0.0.1:9100".to_string()
 }
@@ -893,6 +915,8 @@ pub struct ConfigFile {
     #[serde(default)]
     pub sidecar: SidecarConfig,
     #[serde(default)]
+    pub model_proxy: ModelProxyConfig,
+    #[serde(default)]
     pub sandbox: SandboxConfig,
     #[serde(default)]
     pub background: BackgroundConfig,
@@ -934,6 +958,20 @@ impl ConfigFile {
                 "sidecar.delivery 只能是 callback 或 sse（当前 {}）",
                 cfg.sidecar.delivery
             ));
+        }
+        if cfg.model_proxy.token_grace_seconds > 3600 {
+            return Err("modelProxy.tokenGraceSeconds 不能超过 3600".into());
+        }
+        if let Some(url) = cfg
+            .model_proxy
+            .advertise_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            if !(url.starts_with("http://") || url.starts_with("https://")) {
+                return Err("modelProxy.advertiseUrl 必须以 http:// 或 https:// 开头".into());
+            }
         }
         if !matches!(
             cfg.sandbox.mode.as_str(),

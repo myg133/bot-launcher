@@ -72,6 +72,7 @@ pub(super) async fn handle_heartbeat(state: &AppState, event: &Value) -> Result<
         AppError::bad_request("INVALID_PAYLOAD", format!("heartbeat 事件格式错误: {e}"))
     })?;
     if run.is_terminal() || run.cancel_requested {
+        state.inner.model_proxy.revoke_run(&run.run_id);
         let receipt = HeartbeatReceipt {
             protocol_version: PROTOCOL_VERSION,
             command: HeartbeatReceiptCommand::Stop,
@@ -94,6 +95,11 @@ pub(super) async fn handle_heartbeat(state: &AppState, event: &Value) -> Result<
     .execute(&state.inner.pool)
     .await
     .map_err(|e| db_error("extend heartbeat lease", e))?;
+    let grace = state.inner.cfg.model_proxy.token_grace_seconds as i64;
+    state.inner.model_proxy.refresh_run(
+        &run.run_id,
+        lease + ChronoDuration::seconds(grace.max(60)),
+    );
     let receipt = HeartbeatReceipt {
         protocol_version: PROTOCOL_VERSION,
         command: HeartbeatReceiptCommand::Continue,
@@ -318,9 +324,11 @@ pub(super) async fn handle_settled(
     .await
     .map_err(|e| db_error("settle run", e))?;
     if updated.rows_affected() == 0 {
+        state.inner.model_proxy.revoke_run(&run.run_id);
         return serde_json::to_value(ok_receipt(&cb_id))
             .map_err(|_| AppError::internal());
     }
+    state.inner.model_proxy.revoke_run(&run.run_id);
     let workdir = session_workdir_path(state, &run.session_id).await;
     let _ = workspace::set_run_status(&workdir, &run.run_id, final_status).await;
     if final_status == "cancelled" {

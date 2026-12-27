@@ -58,7 +58,7 @@ impl Launcher {
                             .text_color(rgb(MUTED))
                             .whitespace_normal()
                             .child(
-                                "模型 ID 留空时由本机 pi 配置提供；可填 provider/model 覆盖当前会话模型，也可在「功能中心 → Agent」配置多个 Provider 后在聊天顶部切换。Token 名称仅从环境变量或内存密钥库读取，不落盘、不写日志。\
+                                "模型 ID 留空时由本机 pi 配置提供；可填 provider/model 覆盖当前会话模型，也可在「功能中心 → Agent」配置多个 Provider 后在聊天顶部切换。Token 名称从本地加密密钥库或环境变量读取；真实 API Key 只在 platformd 内部使用，不下发给 sidecar，也不写日志。\
                                  心跳至少 1 秒且必须小于租约，租约不超过 3600 秒。",
                             ),
                     ),

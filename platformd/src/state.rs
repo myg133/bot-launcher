@@ -15,6 +15,8 @@ pub(crate) struct Inner {
     pub(crate) settings: RwLock<MutableSettings>,
     pub(crate) pool: SqlitePool,
     pub(crate) http: reqwest::Client,
+    pub(crate) proxy_http: reqwest::Client,
+    pub(crate) model_proxy: crate::model_proxy::ModelProxy,
     pub(crate) callbacks_lock: Mutex<()>,
     pub(crate) post_lock: Mutex<()>,
     pub(crate) settings_write_lock: Mutex<()>,

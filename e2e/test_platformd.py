@@ -282,6 +282,57 @@ class StubSidecar:
         self.server.server_close()
 
 
+class StubUpstream:
+    def __init__(self) -> None:
+        self.requests: list[dict] = []
+        self.lock = threading.Lock()
+        state = self
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *_args: object) -> None:
+                return
+
+            def do_POST(self) -> None:  # noqa: N802
+                length = int(self.headers.get("Content-Length", "0") or 0)
+                raw = self.rfile.read(length) if length else b""
+                try:
+                    parsed = json.loads(raw.decode("utf-8")) if raw else {}
+                except json.JSONDecodeError:
+                    parsed = {"_raw": raw.decode("utf-8", errors="replace")}
+                with state.lock:
+                    state.requests.append(
+                        {
+                            "path": self.path,
+                            "authorization": self.headers.get("Authorization"),
+                            "x_test": self.headers.get("X-Test"),
+                            "body": parsed,
+                        }
+                    )
+                payload = json.dumps(
+                    {"ok": True, "model": parsed.get("model")}
+                ).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+        self.port = free_port()
+        self.server = ThreadingHTTPServer(("127.0.0.1", self.port), Handler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.port}/v1"
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
 ALL_CAPABILITY_TOOLS = [
     "get_time",
     "list_notes",
@@ -767,7 +818,8 @@ class PlatformdCase(unittest.TestCase):
         self.assertEqual(request["protocolVersion"], 2)
         self.assertEqual(request["runtime"]["engine"], "fake")
         self.assertEqual(request["runtime"]["modelId"], "local-test-model")
-        self.assertEqual(request["runtime"]["modelToken"], SECRET_MODEL_TOKEN)
+        self.assertNotIn("modelToken", request["runtime"])
+        self.assertNotIn("baseUrl", request["runtime"])
         self.assertEqual(request["step"]["outputSchema"]["type"], "object")
         self.assertEqual(
             [tool["name"] for tool in request["step"]["tools"]],
@@ -5497,14 +5549,55 @@ class PlatformdCase(unittest.TestCase):
             notify_server.shutdown()
             notify_server.server_close()
 
+    def test_secret_vault_encrypted_and_persistent(self) -> None:
+        secret_value = "vault-secret-must-not-be-plaintext-789"
+        status, payload = self.api(
+            "PUT",
+            "/api/secrets/VAULT_TEST_KEY",
+            {"value": secret_value},
+        )
+        self.assertEqual(status, 200, payload)
+        vault_path = self.data_dir / "secrets.vault"
+        key_path = self.data_dir / "secrets.key"
+        self.assertTrue(vault_path.exists())
+        self.assertTrue(key_path.exists())
+        vault_text = vault_path.read_text(encoding="utf-8")
+        self.assertNotIn(secret_value, vault_text)
+        self.assertNotIn("VAULT_TEST_KEY", vault_text)
+        if os.name == "posix":
+            self.assertEqual(vault_path.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(key_path.stat().st_mode & 0o777, 0o600)
+        status, secrets = self.api("GET", "/api/secrets")
+        self.assertEqual(status, 200, secrets)
+        self.assertEqual(secrets["storage"], "encrypted-file")
+        self.assertTrue(secrets["persistent"])
+        self.assertNotIn(secret_value, json.dumps(secrets, ensure_ascii=False))
+        self.stop_platformd()
+        self.proc = self.start_platformd()
+        status, secrets = self.api("GET", "/api/secrets")
+        self.assertEqual(status, 200, secrets)
+        self.assertTrue(
+            any(entry["name"] == "VAULT_TEST_KEY" for entry in secrets["entries"])
+        )
+        self.assertNotIn(secret_value, json.dumps(secrets, ensure_ascii=False))
+        status, payload = self.api(
+            "PUT",
+            "/api/secrets/VAULT_TEST_KEY",
+            {"value": "vault-secret-updated-000"},
+        )
+        self.assertEqual(status, 200, payload)
+        self.assertNotIn("vault-secret-updated-000", vault_path.read_text(encoding="utf-8"))
+
     def test_providers_secrets_usage_and_budget(self) -> None:
+        upstream = StubUpstream()
+        self.addCleanup(upstream.close)
         status, created = self.api(
             "POST",
             "/api/providers",
             {
                 "name": "Local Provider",
                 "kind": "openai",
-                "baseUrl": "http://127.0.0.1:19999/v1",
+                "baseUrl": upstream.url,
                 "tokenEnv": "MY_PROVIDER_TOKEN",
                 "models": ["prov-m1", "prov-m2"],
                 "defaultModel": "prov-m1",
@@ -5557,18 +5650,82 @@ class PlatformdCase(unittest.TestCase):
         session = self.create_session({"title": "Provider 会话"})
         run = self.create_run(session["id"], "使用 provider")
         runtime = run["request"]["runtime"]
-        self.assertEqual(runtime["baseUrl"], "http://127.0.0.1:19999/v1")
-        self.assertEqual(runtime["modelId"], "prov-m1")
-        self.assertEqual(runtime["modelToken"], secret_value)
+        self.assertEqual(
+            runtime["baseUrl"],
+            f"http://127.0.0.1:{self.port}/model-proxy",
+        )
+        self.assertTrue(runtime["modelId"].startswith("bot-model-"))
+        self.assertNotEqual(runtime["modelId"], "prov-m1")
+        self.assertNotEqual(runtime["modelToken"], secret_value)
+        self.assertTrue(runtime["modelToken"])
         self.assertEqual(runtime["engine"], "openai")
+        self.assertNotIn(secret_value, json.dumps(run, ensure_ascii=False))
         status, settings_view = self.api("GET", "/api/settings")
         self.assertNotIn(secret_value, json.dumps(settings_view, ensure_ascii=False))
+
+        status, proxied = self.request(
+            "POST",
+            "/model-proxy/chat/completions",
+            {"model": runtime["modelId"], "messages": [{"role": "user", "content": "hi"}]},
+            headers={
+                "Authorization": f"Bearer {runtime['modelToken']}",
+                "X-Test": "proxied",
+            },
+        )
+        self.assertEqual(status, 200, proxied)
+        self.assertEqual(proxied["model"], "prov-m1")
+        self.assertEqual(len(upstream.requests), 1)
+        self.assertEqual(
+            upstream.requests[0]["authorization"],
+            f"Bearer {secret_value}",
+        )
+        self.assertEqual(upstream.requests[0]["body"]["model"], "prov-m1")
+        self.assertEqual(upstream.requests[0]["x_test"], "proxied")
+        rotated_secret = "provider-secret-rotated-must-not-leak-456"
+        status, payload = self.api(
+            "PUT",
+            "/api/secrets/MY_PROVIDER_TOKEN",
+            {"value": rotated_secret},
+        )
+        self.assertEqual(status, 200, payload)
+        status, proxied_again = self.request(
+            "POST",
+            "/model-proxy/chat/completions",
+            {"model": runtime["modelId"], "messages": [{"role": "user", "content": "hi again"}]},
+            headers={"Authorization": f"Bearer {runtime['modelToken']}"},
+        )
+        self.assertEqual(status, 200, proxied_again)
+        self.assertEqual(
+            upstream.requests[1]["authorization"],
+            f"Bearer {rotated_secret}",
+        )
+        self.assertNotIn(secret_value, json.dumps(payload, ensure_ascii=False))
+        self.assertNotIn(rotated_secret, json.dumps(payload, ensure_ascii=False))
+        status, invalid = self.request(
+            "POST",
+            "/model-proxy/chat/completions",
+            {"model": runtime["modelId"]},
+            headers={"Authorization": "Bearer definitely-not-the-token"},
+        )
+        self.assertEqual(status, 401, invalid)
+        self.assertEqual(invalid["error"]["code"], "MODEL_TOKEN_INVALID")
 
         self.complete_run(
             run,
             "用量完成",
             usage={"inputTokens": 1000, "outputTokens": 500},
             prefix="cb-provider-run",
+        )
+        status, revoked = self.request(
+            "POST",
+            "/model-proxy/chat/completions",
+            {"model": runtime["modelId"]},
+            headers={"Authorization": f"Bearer {runtime['modelToken']}"},
+        )
+        self.assertEqual(status, 401, revoked)
+        self.assertIn(
+            revoked["error"]["code"],
+            {"MODEL_TOKEN_INVALID", "MODEL_TOKEN_REVOKED"},
         )
         status, usage = self.api("GET", f"/api/usage?sessionId={session['id']}")
         self.assertEqual(status, 200, usage)

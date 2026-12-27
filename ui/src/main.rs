@@ -161,6 +161,8 @@ struct Launcher {
     provider_api_key_input: Entity<TextInput>,
     provider_price_in_input: Entity<TextInput>,
     provider_price_out_input: Entity<TextInput>,
+    secret_edit_name: Option<String>,
+    secret_edit_input: Entity<TextInput>,
     group_coordinator: Option<String>,
     group_members: Vec<String>,
     hub_bot_model: String,

@@ -473,8 +473,19 @@ pub(crate) fn start_run_for_session_with_attachments<'a>(
         prompt.model_id.clone(),
     )
     .await;
+    let model_access = crate::model_proxy::issue_model_access(
+        &state,
+        &run_id,
+        &attempt_id,
+        session_id,
+        deadline,
+        resolved.base_url.as_deref(),
+        resolved.model_token_env.as_deref(),
+        resolved.model_id.as_deref(),
+    )
+    .map_err(|error| AppError::internal_with_message("MODEL_PROXY_ISSUE", error))?;
     let engine = resolved.engine;
-    let model_id = resolved.model_id;
+    let model_id = model_access.model_id.or(resolved.model_id);
     let runtime_max_cost_micros = match (
         settings.runtime.max_cost_micros.map(|value| value as i64),
         task_cost_limit,
@@ -488,8 +499,8 @@ pub(crate) fn start_run_for_session_with_attachments<'a>(
         engine,
         engine_version: None,
         model_id,
-        base_url: resolved.base_url,
-        model_token: resolved.model_token,
+        base_url: model_access.base_url,
+        model_token: model_access.token,
         budget_seconds: Some(effective_budget_seconds),
         deadline_at: Some(iso_seconds(deadline)),
         heartbeat_interval_seconds: Some(settings.runtime.heartbeat_interval_seconds),

@@ -2,7 +2,9 @@
 
 use super::*;
 
+#[allow(deprecated)]
 pub(super) async fn run() -> Result<(), String> {
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let mut args = std::env::args().skip(1);
     let config_path = args
         .next()
@@ -53,6 +55,7 @@ pub(super) async fn run() -> Result<(), String> {
             eprintln!("启动对账：{count} 个后台任务在上次退出时被中断");
         }
     }
+    advanced::init_secret_vault(&cfg.data_dir)?;
     let settings = load_initial_settings(&pool, &cfg.defaults).await?;
     let defs = tools::build_tools();
     let known: Vec<&str> = defs.iter().map(|d| d.name.as_str()).collect();
@@ -63,6 +66,11 @@ pub(super) async fn run() -> Result<(), String> {
         .timeout(Duration::from_secs(20))
         .build()
         .map_err(|e| format!("创建 HTTP 客户端失败: {e}"))?;
+    let proxy_http = reqwest::Client::builder()
+        .no_proxy()
+        .connect_timeout(Duration::from_secs(10))
+        .build()
+        .map_err(|e| format!("创建模型代理 HTTP 客户端失败: {e}"))?;
     let sidecar_child = start_sidecar_if_configured(&cfg, &http).await?;
     let listen = cfg.listen.clone();
     let callback_url = cfg.callback_url.clone();
@@ -75,6 +83,8 @@ pub(super) async fn run() -> Result<(), String> {
             settings: RwLock::new(settings),
             pool,
             http,
+            proxy_http,
+            model_proxy: crate::model_proxy::ModelProxy::new(),
             callbacks_lock: Mutex::new(()),
             post_lock: Mutex::new(()),
             settings_write_lock: Mutex::new(()),
@@ -125,6 +135,10 @@ pub(super) async fn run() -> Result<(), String> {
     let app = Router::new()
         .route("/healthz", get(health))
         .route("/internal/callbacks", post(handle_callback))
+        .route(
+            "/model-proxy/{*path}",
+            axum::routing::any(crate::model_proxy::proxy_handler),
+        )
         .route("/api/health", get(health))
         .route("/api/shutdown", post(request_shutdown))
         .route("/api/pet/state", get(pet::get_pet_state))

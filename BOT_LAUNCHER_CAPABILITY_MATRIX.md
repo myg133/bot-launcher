@@ -20,8 +20,8 @@
 
 | 能力 | 参考实现证据 | 本仓库状态 |
 |---|---|---|
-| 多 provider / 模型目录 / 默认模型 / 按 Bot 模型 | `ModelSettings` / `ProviderStore` / `Catalog` | `[x]` providers CRUD、`/api/models` 模型目录、`runtime.providerId`/默认模型、Bot `modelId`/`engine` 覆盖；dispatch 时解析 baseUrl/token/价格；功能中心 Agent 标签提供 Provider 预设添加/设为默认/启停/删除与总览 `/api/agent-providers` |
-| API Key 系统密钥环、不回显 | `@napi-rs/keyring` / `SecretStore` | `[x]` SecretStore 内存密钥库 + 环境变量解析 + `/api/secrets` 掩码管理 API + provider `tokenEnv`；密钥不回显、不落盘、不写日志（受单机仅回环边界以内存/环境适配器实现） |
+| 多 provider / 模型目录 / 默认模型 / 按 Bot 模型 | `ModelSettings` / `ProviderStore` / `Catalog` | `[x]` providers CRUD、`/api/models` 模型目录、`runtime.providerId`/默认模型、Bot `modelId`/`engine` 覆盖；dispatch 时解析 baseUrl/价格并通过本地代理令牌下发；功能中心 Agent 标签提供 Provider 预设添加/设为默认/启停/删除/更新 API Key 与总览 `/api/agent-providers` |
+| API Key 系统密钥环、不回显 | `@napi-rs/keyring` / `SecretStore` | `[x]` AES-256-GCM 本地加密密钥库（`dataDir/secrets.vault` + 0600 `secrets.key`，环境变量 `BOT_LAUNCHER_VAULT_KEY` 可覆盖）+ 环境变量解析 + `/api/secrets` 掩码/更新 API + provider `tokenEnv`；真实 Key 不下发 sidecar，每轮签发随机代理令牌/随机模型别名，运行结束/取消或新 attempt 轮换作废 |
 | 图片模型/视频模型/ComfyUI 工作流 | `Image*` / `VideoService` / `image_generation` | `[x]` `image_generation` / `video_generation` + ComfyUI `comfyui_workflow`（提交 `/prompt`、轮询 `/history`、下载 `/view` 保存工作区）+ `media_jobs` 异步任务 + `media_job_status`/API |
 | 用量/费用/预算 | `BudgetService` / `Usage` / `RequestAccounting` | `[x]` `usage_records` 记账、provider/运行时价格、`/api/usage` + `usage_query`、`runtime.maxCostMicros` 会话预算拦截、UI usage 展示 |
 

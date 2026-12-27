@@ -46,6 +46,13 @@ impl AppError {
             "本地平台内部错误",
         )
     }
+
+    pub(crate) fn internal_with_message(
+        code: &str,
+        message: impl Into<String>,
+    ) -> Self {
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, code, message)
+    }
 }
 
 impl IntoResponse for AppError {

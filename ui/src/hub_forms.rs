@@ -159,7 +159,7 @@ impl Launcher {
                         )),
                 )
                 .child(field_stretch(
-                    "API Key（可选，仅存内存，重启清空；填写时需同时填写 Token 环境变量名）",
+                    "API Key（可选，加密保存到本地密钥库；填写时需同时填写 Token 环境变量名）",
                     self.provider_api_key_input.clone(),
                 ))
                 .child(

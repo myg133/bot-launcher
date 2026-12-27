@@ -8,6 +8,10 @@
     "delivery": "sse",
     "spawn": false
   },
+  "modelProxy": {
+    "tokenGraceSeconds": 300,
+    "advertiseUrl": null
+  },
   "sandbox": {
     "mode": "auto",
     "network": false,

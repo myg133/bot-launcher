@@ -200,6 +200,41 @@ impl Launcher {
             .unwrap_or("")
             .to_string();
 
+        if let Some(edit_name) = self.secret_edit_name.clone() {
+            list = list.child(
+                form_panel()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(MUTED))
+                            .child(format!("更新 API Key：{edit_name}")),
+                    )
+                    .child(field_stretch(
+                        "新的 API Key（加密保存，不回显）",
+                        self.secret_edit_input.clone(),
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(action_button(
+                                "secret-update-save",
+                                "保存",
+                                ButtonKind::Primary,
+                                cx.listener(Self::on_update_secret),
+                            ))
+                            .child(action_button(
+                                "secret-update-cancel",
+                                "取消",
+                                ButtonKind::Ghost,
+                                cx.listener(Self::cancel_update_secret),
+                            )),
+                    ),
+            );
+        }
+
         list = list.child(self.render_agent_engines(cx));
 
         // ── 模型 Provider ──
@@ -371,6 +406,17 @@ impl Launcher {
                     this.on_set_provider_enabled(provider_id.clone(), next_enabled, cx)
                 }),
             ));
+            if !token_env.is_empty() {
+                let key_name = token_env.clone();
+                actions = actions.child(action_button(
+                    format!("agent-provider-key-{id}"),
+                    "更新 API Key",
+                    ButtonKind::Ghost,
+                    cx.listener(move |this, _, window, cx| {
+                        this.begin_update_secret(key_name.clone(), window, cx)
+                    }),
+                ));
+            }
             let provider_id = id.clone();
             actions = actions.child(action_button(
                 format!("agent-provider-delete-{id}"),
@@ -384,22 +430,21 @@ impl Launcher {
             list = list.child(card);
         }
 
-        // ── 内存密钥 ──
         let secret_entries = data
             .pointer("/secrets/entries")
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
         list = list.child(agent_section(
-            "API 密钥（内存）",
-            "仅存内存、重启清空；不落盘。也可直接使用同名进程环境变量。",
+            "API 密钥（本地加密存储）",
+            "已加密保存到本地密钥库，重启保留；不回显、不写日志，也不会下发到 sidecar。",
         ));
         if secret_entries.is_empty() {
             list = list.child(
                 div()
                     .text_xs()
                     .text_color(rgb(MUTED))
-                    .child("暂无内存密钥；创建 Provider 时填写 API Key 会自动写入这里。"),
+                    .child("暂无密钥；创建 Provider 时填写 API Key 会自动写入这里，或在上方 Provider 中点击「更新 API Key」。"),
             );
         }
         for secret in secret_entries {
@@ -408,6 +453,7 @@ impl Launcher {
                 continue;
             }
             let delete_name = name.clone();
+            let edit_name = name.clone();
             list = list.child(
                 div()
                     .flex()
@@ -431,14 +477,29 @@ impl Launcher {
                             .text_color(rgb(TEXT))
                             .child(format!("{name} · ********")),
                     )
-                    .child(action_button(
-                        format!("agent-secret-delete-{name}"),
-                        "删除",
-                        ButtonKind::Danger,
-                        cx.listener(move |this, _, _, cx| {
-                            this.on_delete_secret(delete_name.clone(), cx)
-                        }),
-                    )),
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .child(action_button(
+                                format!("agent-secret-update-{name}"),
+                                "更新",
+                                ButtonKind::Ghost,
+                                cx.listener(move |this, _, window, cx| {
+                                    this.begin_update_secret(edit_name.clone(), window, cx)
+                                }),
+                            ))
+                            .child(action_button(
+                                format!("agent-secret-delete-{name}"),
+                                "删除",
+                                ButtonKind::Danger,
+                                cx.listener(move |this, _, _, cx| {
+                                    this.on_delete_secret(delete_name.clone(), cx)
+                                }),
+                            )),
+                    ),
             );
         }
 

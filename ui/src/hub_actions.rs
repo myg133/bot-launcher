@@ -342,6 +342,62 @@ impl Launcher {
         self.hub_request("DELETE", format!("/api/secrets/{name}"), None, cx);
     }
 
+    pub(crate) fn begin_update_secret(
+        &mut self,
+        name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.secret_edit_name = Some(name);
+        self.hub_agent_scroll.scroll_to_item(0);
+        TextInput::clear(&self.secret_edit_input, cx);
+        TextInput::focus(&self.secret_edit_input, window, cx);
+        self.hub_error = None;
+        self.hub_notice = None;
+        cx.notify();
+    }
+
+    pub(crate) fn cancel_update_secret(
+        &mut self,
+        _: &ClickEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.secret_edit_name = None;
+        TextInput::clear(&self.secret_edit_input, cx);
+        self.hub_error = None;
+        cx.notify();
+    }
+
+    pub(crate) fn on_update_secret(
+        &mut self,
+        _: &ClickEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(name) = self.secret_edit_name.clone() else {
+            return;
+        };
+        let value = TextInput::value(&self.secret_edit_input, cx)
+            .trim()
+            .to_string();
+        if value.is_empty() {
+            self.hub_error = Some("API Key 不能为空".into());
+            self.hub_notice = None;
+            cx.notify();
+            return;
+        }
+        self.hub_error = None;
+        self.hub_notice = Some("正在更新 API Key…".into());
+        self.api_request(
+            "secret_update",
+            "PUT",
+            format!("/api/secrets/{name}"),
+            Some(json!({"value": value})),
+        );
+        cx.notify();
+    }
+
     pub(crate) fn on_delete_external_agent(&mut self, id: String, cx: &mut Context<Self>) {
         self.hub_request("DELETE", format!("/api/external-agents/{id}"), None, cx);
     }

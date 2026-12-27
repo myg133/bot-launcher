@@ -781,6 +781,7 @@ async fn finalize_cancelled_run(
     };
     match result {
         Ok(done) if done.rows_affected() > 0 => {
+            state.inner.model_proxy.revoke_run(run_id);
             let _ = approvals::expire_for_run(&state.inner.pool, run_id, "run_cancelled").await;
             let _ = approvals::record_audit(
                 &state.inner.pool,
@@ -882,6 +883,7 @@ async fn fail_run_for_attempt(
     };
     match result {
         Ok(done) if done.rows_affected() > 0 => {
+            state.inner.model_proxy.revoke_run(run_id);
             let _ = approvals::expire_for_run(&state.inner.pool, run_id, "run_failed").await;
             if let Ok(Some(run)) = fetch_run(&state.inner.pool, run_id).await {
                 let text = format!("⚠️ 运行失败（{}）：{}", error.code, error.message);
@@ -960,6 +962,7 @@ pub(crate) async fn cancel_run_internal(
     .execute(&state.inner.pool)
     .await
     .map_err(|e| db_error("mark cancel", e))?;
+    state.inner.model_proxy.revoke_run(run_id);
     let _ = approvals::expire_for_run(&state.inner.pool, run_id, "cancel_requested").await;
     let _ = approvals::record_audit(
         &state.inner.pool,

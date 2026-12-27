@@ -23,6 +23,7 @@ mod handoff;
 mod helpers;
 mod mcp;
 mod memory_ext;
+mod model_proxy;
 mod models;
 mod net;
 mod office;

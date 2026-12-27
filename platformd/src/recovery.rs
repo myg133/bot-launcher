@@ -255,6 +255,17 @@ pub(super) async fn build_recovery_run_request(
                 + ChronoDuration::seconds((effective_budget_seconds as i64) + 60),
         },
     };
+    let model_access = crate::model_proxy::issue_model_access(
+        state,
+        run_id,
+        &attempt_id,
+        session_id,
+        deadline,
+        resolved.base_url.as_deref(),
+        resolved.model_token_env.as_deref(),
+        resolved.model_id.as_deref(),
+    )
+    .map_err(|error| format!("签发模型访问令牌失败: {error}"))?;
     let runtime_max_cost_micros = match (
         settings.runtime.max_cost_micros.map(|value| value as i64),
         task_cost_limit,
@@ -267,9 +278,9 @@ pub(super) async fn build_recovery_run_request(
     let runtime = Runtime {
         engine: resolved.engine,
         engine_version: None,
-        model_id: resolved.model_id,
-        base_url: resolved.base_url,
-        model_token: resolved.model_token,
+        model_id: model_access.model_id.or(resolved.model_id),
+        base_url: model_access.base_url,
+        model_token: model_access.token,
         budget_seconds: Some(effective_budget_seconds),
         deadline_at: Some(iso_seconds(deadline)),
         heartbeat_interval_seconds: Some(settings.runtime.heartbeat_interval_seconds),
