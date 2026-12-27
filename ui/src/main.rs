@@ -155,7 +155,6 @@ struct Launcher {
     hub_extra_input: Entity<TextInput>,
     computer_rules: Option<Value>,
     computer_rule_app: Entity<TextInput>,
-    agent_form_mode: String,
     provider_default_model_input: Entity<TextInput>,
     provider_token_env_input: Entity<TextInput>,
     provider_api_key_input: Entity<TextInput>,
@@ -1173,6 +1172,15 @@ mod tests {
         assert!(detail.work_locations[0].read_only);
         assert_eq!(detail.work_locations[1].id, "wloc_2");
         assert!(!detail.work_locations[1].read_only);
+    }
+
+    #[test]
+    fn models_hub_tab_is_separate_from_agent() {
+        assert_eq!(HubTab::Models.label(), "模型");
+        assert_eq!(HubTab::Models.path(), "/api/agent-providers");
+        assert_eq!(HubTab::Models.list_key(), "providers");
+        assert!(HubTab::all().contains(&HubTab::Models));
+        assert!(HubTab::all().contains(&HubTab::Agent));
     }
 
     #[test]

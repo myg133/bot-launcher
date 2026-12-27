@@ -202,7 +202,6 @@ impl Launcher {
             hub_extra_input,
             computer_rules: None,
             computer_rule_app,
-            agent_form_mode: "provider".into(),
             provider_default_model_input,
             provider_token_env_input,
             provider_api_key_input,
@@ -343,14 +342,22 @@ impl Launcher {
                     self.pet_user_override = None;
                     self.snapshot.settings = Some(payload.clone());
                     self.apply_settings_payload(&payload, cx);
-                    if self.show_hub && self.hub_tab == HubTab::Agent {
-                        self.hub_notice = Some("Agent 配置已更新".into());
+                    if self.show_hub
+                        && matches!(self.hub_tab, HubTab::Agent | HubTab::Models)
+                    {
+                        self.hub_notice = Some(if self.hub_tab == HubTab::Models {
+                            "模型配置已更新".into()
+                        } else {
+                            "Agent 配置已更新".into()
+                        });
                         self.hub_error = None;
                         self.load_hub_tab(cx);
                     }
                 }
                 Event::Saved(Err(error)) => {
-                    if self.show_hub && self.hub_tab == HubTab::Agent {
+                    if self.show_hub
+                        && matches!(self.hub_tab, HubTab::Agent | HubTab::Models)
+                    {
                         self.hub_notice = None;
                         self.hub_error = Some(error.clone());
                     }

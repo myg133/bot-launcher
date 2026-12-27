@@ -42,8 +42,11 @@ impl Launcher {
         }
     }
 
-    pub(crate) fn render_agent_form(&mut self, cx: &mut Context<Self>) -> Div {
-        let provider_mode = self.agent_form_mode != "external";
+    pub(crate) fn render_agent_form(
+        &mut self,
+        provider_mode: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let mut panel = div()
             .flex()
             .flex_col()
@@ -53,31 +56,7 @@ impl Launcher {
             .rounded(dp(6.))
             .bg(rgb(CARD))
             .border_1()
-            .border_color(rgb(BORDER))
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .flex_wrap()
-                    .gap_1()
-                    .child(toggle_chip(
-                        "agent-form-mode-provider",
-                        "模型 Provider",
-                        provider_mode,
-                        cx.listener(|this, _, _, cx| {
-                            this.switch_agent_form_mode("provider", cx)
-                        }),
-                    ))
-                    .child(toggle_chip(
-                        "agent-form-mode-external",
-                        "外部 Agent（ACP）",
-                        !provider_mode,
-                        cx.listener(|this, _, _, cx| {
-                            this.switch_agent_form_mode("external", cx)
-                        }),
-                    )),
-            );
+            .border_color(rgb(BORDER));
         if provider_mode {
             let mut preset_chips = choice_chips();
             for (index, (label, _, _, _)) in provider_form_presets().iter().enumerate() {

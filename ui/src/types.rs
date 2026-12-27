@@ -63,6 +63,7 @@ pub(crate) struct LaunchOptions {
 pub(crate) enum HubTab {
     Bots,
     Agent,
+    Models,
     Groups,
     Collaboration,
     Skills,
@@ -75,10 +76,11 @@ pub(crate) enum HubTab {
 }
 
 impl HubTab {
-    pub(crate) fn all() -> [HubTab; 11] {
+    pub(crate) fn all() -> [HubTab; 12] {
         [
             HubTab::Bots,
             HubTab::Agent,
+            HubTab::Models,
             HubTab::Groups,
             HubTab::Collaboration,
             HubTab::Skills,
@@ -95,6 +97,7 @@ impl HubTab {
         match self {
             HubTab::Bots => "Bot",
             HubTab::Agent => "Agent",
+            HubTab::Models => "模型",
             HubTab::Groups => "群聊",
             HubTab::Collaboration => "协作",
             HubTab::Skills => "技能",
@@ -111,6 +114,7 @@ impl HubTab {
         match self {
             HubTab::Bots => "/api/bots",
             HubTab::Agent => "/api/agent-providers",
+            HubTab::Models => "/api/agent-providers",
             HubTab::Groups => "/api/groups",
             HubTab::Collaboration => "/api/collaboration/overview",
             HubTab::Skills => "/api/skills",
@@ -127,6 +131,7 @@ impl HubTab {
         match self {
             HubTab::Bots => "bots",
             HubTab::Agent => "providers",
+            HubTab::Models => "providers",
             HubTab::Groups => "groups",
             HubTab::Collaboration => "plans",
             HubTab::Skills => "skills",
@@ -148,6 +153,7 @@ impl HubTab {
                 "模型（可选）",
             ),
             HubTab::Agent => ("", "", "", ""),
+            HubTab::Models => ("", "", "", ""),
             HubTab::Groups => (
                 "群名",
                 "",
@@ -204,6 +210,7 @@ impl HubTab {
                 "",
             ),
             HubTab::Agent => ("", "", "", ""),
+            HubTab::Models => ("", "", "", ""),
             HubTab::Groups => (
                 "群聊名称",
                 "",

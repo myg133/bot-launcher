@@ -23,41 +23,34 @@ impl Launcher {
         TextInput::clear(&self.provider_price_out_input, cx);
     }
 
-    pub(crate) fn apply_agent_form_placeholders(&mut self, cx: &mut Context<Self>) {
-        let (title, desc, content, extra) = if self.agent_form_mode == "external" {
-            (
-                "外部 Agent 名称",
-                "启动命令（可执行文件）",
-                "参数（每行一个，可选）",
-                "环境变量（KEY=VALUE，多项用 ; 分隔）",
-            )
-        } else {
-            (
-                "Provider 名称",
-                "类型 / 引擎（如 openai、pi、anthropic）",
-                "模型列表（逗号或换行分隔，可选）",
-                "Base URL（可选）",
-            )
-        };
-        TextInput::set_placeholder(&self.hub_title_input, title, cx);
-        TextInput::set_placeholder(&self.hub_desc_input, desc, cx);
-        TextInput::set_placeholder(&self.hub_content_input, content, cx);
-        TextInput::set_placeholder(&self.hub_extra_input, extra, cx);
+    pub(crate) fn apply_models_form_placeholders(&mut self, cx: &mut Context<Self>) {
+        TextInput::set_placeholder(&self.hub_title_input, "Provider 名称", cx);
+        TextInput::set_placeholder(
+            &self.hub_desc_input,
+            "类型 / 引擎（如 openai、pi、anthropic）",
+            cx,
+        );
+        TextInput::set_placeholder(
+            &self.hub_content_input,
+            "模型列表（逗号或换行分隔，可选）",
+            cx,
+        );
+        TextInput::set_placeholder(&self.hub_extra_input, "Base URL（可选）", cx);
     }
 
-    pub(crate) fn switch_agent_form_mode(&mut self, mode: &'static str, cx: &mut Context<Self>) {
-        if self.agent_form_mode != mode {
-            self.agent_form_mode = mode.into();
-            TextInput::clear(&self.hub_title_input, cx);
-            TextInput::clear(&self.hub_desc_input, cx);
-            TextInput::clear(&self.hub_content_input, cx);
-            TextInput::clear(&self.hub_extra_input, cx);
-            self.clear_provider_inputs(cx);
-            self.apply_agent_form_placeholders(cx);
-            self.hub_error = None;
-            self.hub_notice = None;
-            cx.notify();
-        }
+    pub(crate) fn apply_external_agent_form_placeholders(&mut self, cx: &mut Context<Self>) {
+        TextInput::set_placeholder(&self.hub_title_input, "外部 Agent 名称", cx);
+        TextInput::set_placeholder(&self.hub_desc_input, "启动命令（可执行文件）", cx);
+        TextInput::set_placeholder(
+            &self.hub_content_input,
+            "参数（每行一个，可选）",
+            cx,
+        );
+        TextInput::set_placeholder(
+            &self.hub_extra_input,
+            "环境变量（KEY=VALUE，多项用 ; 分隔）",
+            cx,
+        );
     }
 
     pub(crate) fn apply_provider_preset(&mut self, index: usize, cx: &mut Context<Self>) {
@@ -403,7 +396,7 @@ impl Launcher {
         self.hub_data = None;
         self.hub_extra = None;
         self.hub_error = None;
-        if self.hub_tab == HubTab::Agent {
+        if matches!(self.hub_tab, HubTab::Agent | HubTab::Models) {
             self.hub_agent_scroll.scroll_to_item(0);
         }
         self.api_request("hub", "GET", self.hub_tab.path().to_string(), None);
@@ -497,10 +490,12 @@ impl Launcher {
             TextInput::set_placeholder(&self.hub_desc_input, desc, cx);
             TextInput::set_placeholder(&self.hub_content_input, content, cx);
             TextInput::set_placeholder(&self.hub_extra_input, extra, cx);
-            if tab == HubTab::Agent {
-                self.agent_form_mode = "provider".into();
+            if tab == HubTab::Models {
                 self.clear_provider_inputs(cx);
-                self.apply_agent_form_placeholders(cx);
+                self.apply_models_form_placeholders(cx);
+            } else if tab == HubTab::Agent {
+                self.clear_provider_inputs(cx);
+                self.apply_external_agent_form_placeholders(cx);
             }
             self.load_hub_tab(cx);
         }
@@ -514,7 +509,7 @@ impl Launcher {
     ) {
         self.show_hub_form = !self.show_hub_form;
         if self.show_hub_form {
-            if self.hub_tab == HubTab::Agent {
+            if matches!(self.hub_tab, HubTab::Agent | HubTab::Models) {
                 self.hub_agent_scroll.scroll_to_item(0);
             }
             TextInput::focus(&self.hub_title_input, window, cx);
@@ -773,6 +768,11 @@ impl Launcher {
             }
             HubTab::Agent => {
                 self.hub_error = Some("请在 Agent 表单内使用对应的添加按钮".into());
+                cx.notify();
+                return;
+            }
+            HubTab::Models => {
+                self.hub_error = Some("请在模型表单内使用「添加 Provider」按钮".into());
                 cx.notify();
                 return;
             }

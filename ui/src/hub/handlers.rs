@@ -241,6 +241,7 @@ impl Launcher {
             HubTab::Audit => {}
             HubTab::Collaboration => {}
             HubTab::Agent => {}
+            HubTab::Models => {}
         }
         actions
     }

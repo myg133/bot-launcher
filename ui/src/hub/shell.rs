@@ -98,7 +98,7 @@ impl Launcher {
         if tab == HubTab::Collaboration {
             return view.child(self.render_hub_collaboration(cx));
         }
-        if tab == HubTab::Agent {
+        if tab == HubTab::Agent || tab == HubTab::Models {
             return view.child(self.render_hub_agent(cx));
         }
 
@@ -188,6 +188,7 @@ impl Launcher {
                 HubTab::Collaboration => String::new(),
                 HubTab::Audit => String::new(),
                 HubTab::Agent => String::new(),
+                HubTab::Models => String::new(),
             };
             let name = short_text(&one_line(&name_raw), 80);
             let text_field = |key: &str| {
@@ -380,6 +381,7 @@ impl Launcher {
                 HubTab::Collaboration => String::new(),
                 HubTab::Audit => String::new(),
                 HubTab::Agent => String::new(),
+                HubTab::Models => String::new(),
             };
             let actions = self.hub_item_actions(tab, &id, &item, enabled, cx);
             let card = div()

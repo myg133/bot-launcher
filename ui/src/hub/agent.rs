@@ -160,7 +160,7 @@ impl Launcher {
     pub(crate) fn render_hub_agent(&mut self, cx: &mut Context<Self>) -> Stateful<Div> {
         let mut list = div().flex().flex_col().gap_3().w_full().px_4().py_3();
         if self.show_hub_form {
-            let form = self.render_agent_form(cx);
+            let form = self.render_agent_form(self.hub_tab == HubTab::Models, cx);
             list = list.child(form);
         }
         if self.hub_data.is_none() {
@@ -169,7 +169,11 @@ impl Launcher {
                     .py_4()
                     .text_sm()
                     .text_color(rgb(MUTED))
-                    .child("加载 Agent Provider 数据…"),
+                    .child(if self.hub_tab == HubTab::Models {
+                        "加载模型配置…"
+                    } else {
+                        "加载 Agent Provider 数据…"
+                    }),
             );
             return div()
                 .id("hub-agent-scroll")
@@ -200,44 +204,49 @@ impl Launcher {
             .unwrap_or("")
             .to_string();
 
-        if let Some(edit_name) = self.secret_edit_name.clone() {
-            list = list.child(
-                form_panel()
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(MUTED))
-                            .child(format!("更新 API Key：{edit_name}")),
-                    )
-                    .child(field_stretch(
-                        "新的 API Key（加密保存，不回显）",
-                        self.secret_edit_input.clone(),
-                    ))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .child(action_button(
-                                "secret-update-save",
-                                "保存",
-                                ButtonKind::Primary,
-                                cx.listener(Self::on_update_secret),
-                            ))
-                            .child(action_button(
-                                "secret-update-cancel",
-                                "取消",
-                                ButtonKind::Ghost,
-                                cx.listener(Self::cancel_update_secret),
-                            )),
-                    ),
-            );
+        if self.hub_tab == HubTab::Models {
+            if let Some(edit_name) = self.secret_edit_name.clone() {
+                list = list.child(
+                    form_panel()
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(rgb(MUTED))
+                                .child(format!("更新 API Key：{edit_name}")),
+                        )
+                        .child(field_stretch(
+                            "新的 API Key（加密保存，不回显）",
+                            self.secret_edit_input.clone(),
+                        ))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_2()
+                                .child(action_button(
+                                    "secret-update-save",
+                                    "保存",
+                                    ButtonKind::Primary,
+                                    cx.listener(Self::on_update_secret),
+                                ))
+                                .child(action_button(
+                                    "secret-update-cancel",
+                                    "取消",
+                                    ButtonKind::Ghost,
+                                    cx.listener(Self::cancel_update_secret),
+                                )),
+                        ),
+                );
+            }
         }
 
-        list = list.child(self.render_agent_engines(cx));
+        if self.hub_tab == HubTab::Agent {
+            list = list.child(self.render_agent_engines(cx));
+        }
 
         // ── 模型 Provider ──
+        if self.hub_tab == HubTab::Models {
         let providers = data
             .get("providers")
             .and_then(Value::as_array)
@@ -513,6 +522,9 @@ impl Launcher {
             );
         }
 
+        }
+
+        if self.hub_tab == HubTab::Agent {
         // ── 外部 Agent Provider ──
         let external_agents = data
             .get("externalAgents")
@@ -528,7 +540,7 @@ impl Launcher {
                 div()
                     .text_xs()
                     .text_color(rgb(MUTED))
-                    .child("暂无已配置的外部 Agent；可从下方检测到的预设添加，或切换到外部表单手动填写。"),
+                    .child("暂无已配置的外部 Agent；可从下方检测到的预设添加，或点击右上角「新增」手动填写。"),
             );
         }
         for agent in &external_agents {
@@ -723,6 +735,8 @@ impl Launcher {
                 }
                 list = list.child(card);
             }
+        }
+
         }
 
         div()
