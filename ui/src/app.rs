@@ -157,6 +157,7 @@ impl Launcher {
             renaming: false,
             rename_id: None,
             session_menu: None,
+            provider_picker_open: false,
             workspace_editor_open: false,
             workspace_loaded_id: None,
             workspace_dir_input,

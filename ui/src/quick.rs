@@ -176,6 +176,7 @@ impl Launcher {
         );
         rt.insert("baseUrl".into(), Value::Null);
         rt.insert("modelTokenEnv".into(), Value::Null);
+        self.provider_picker_open = false;
         self.action_error = None;
         let _ = self.cmd_tx.send(Command::SaveSettings(value));
         cx.notify();
@@ -200,89 +201,153 @@ impl Launcher {
             .map(|settings| settings.runtime);
         let current_provider = runtime
             .as_ref()
-            .and_then(|settings| settings.provider_id.as_deref())
-            .unwrap_or("");
+            .and_then(|settings| settings.provider_id.clone())
+            .unwrap_or_default();
         let current_model = runtime
             .as_ref()
-            .and_then(|settings| settings.model_id.as_deref())
+            .and_then(|settings| settings.model_id.clone())
             .filter(|value| !value.is_empty());
-        let mut choices: Vec<(String, String, Option<String>, bool)> = Vec::new();
-        for provider in &providers {
-            let name = if provider.name.trim().is_empty() {
-                provider.id.clone()
-            } else {
-                provider.name.clone()
-            };
-            let models: Vec<String> = if provider.models.is_empty() {
-                provider.default_model.clone().into_iter().collect()
-            } else {
-                provider.models.clone()
-            };
-            if models.is_empty() {
-                let active = current_provider == provider.id && current_model.is_none();
-                choices.push((provider.id.clone(), name, None, active));
-                continue;
-            }
-            let default_model = provider.default_model.as_deref();
-            for model in models {
-                let active = current_provider == provider.id
-                    && (current_model == Some(model.as_str())
-                        || (current_model.is_none() && default_model == Some(model.as_str())));
-                let label = short_text(&format!("{name} / {model}"), 28);
-                choices.push((provider.id.clone(), label, Some(model), active));
-            }
-        }
-        if choices.is_empty() {
-            return None;
-        }
-        let total = choices.len();
-        let mut row = div()
+        let current = providers
+            .iter()
+            .find(|provider| provider.id == current_provider)
+            .map(|provider| {
+                let name = if provider.name.trim().is_empty() {
+                    provider.id.clone()
+                } else {
+                    provider.name.clone()
+                };
+                let model = current_model
+                    .clone()
+                    .or_else(|| provider.default_model.clone())
+                    .unwrap_or_else(|| "默认模型".into());
+                short_text(&format!("{name} / {model}"), 30)
+            })
+            .unwrap_or_else(|| "未选择模型".into());
+        let open = self.provider_picker_open;
+        let toggle_row = div()
+            .id("model-picker-toggle")
             .flex()
             .flex_row()
             .items_center()
-            .flex_wrap()
-            .gap_1()
+            .gap_2()
             .w_full()
-            .flex_none()
             .px_2()
             .py_1()
-            .bg(rgb(0x0d1117))
-            .border_b_1()
-            .border_color(rgb(BORDER))
+            .cursor_pointer()
+            .hover(|style| style.opacity(0.88))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.provider_picker_open = !this.provider_picker_open;
+                cx.notify();
+            }))
             .child(
                 div()
+                    .flex_none()
                     .text_xs()
                     .text_color(rgb(MUTED))
-                    .mr_1()
                     .child("模型"),
-            );
-        for (index, (provider_id, label, model_id, active)) in
-            choices.into_iter().take(12).enumerate()
-        {
-            let click_provider = provider_id.clone();
-            let click_model = model_id.clone();
-            row = row.child(toggle_chip(
-                format!("model-switch-{index}"),
-                label,
-                active,
-                cx.listener(move |this, _, _, cx| {
-                    this.on_switch_provider_model(
-                        click_provider.clone(),
-                        click_model.clone(),
-                        cx,
-                    )
-                }),
-            ));
-        }
-        if total > 12 {
-            row = row.child(
+            )
+            .child(
                 div()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .truncate()
                     .text_xs()
-                    .text_color(rgb(MUTED))
-                    .child(format!("+{}", total - 12)),
+                    .text_color(rgb(TEXT))
+                    .child(current),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .text_xs()
+                    .text_color(rgb(ACCENT))
+                    .child(if open { "收起 ▾" } else { "切换 ▸" }),
             );
+        let mut panel = div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .flex_none()
+            .bg(rgb(0x0d1117))
+            .border_b_1()
+            .border_color(rgb(BORDER));
+        panel = panel.child(toggle_row);
+        if open {
+            let mut list = div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .w_full()
+                .px_2()
+                .pb_2();
+            for (provider_index, provider) in providers.iter().enumerate() {
+                let name = if provider.name.trim().is_empty() {
+                    provider.id.clone()
+                } else {
+                    provider.name.clone()
+                };
+                let models: Vec<String> = if provider.models.is_empty() {
+                    provider.default_model.clone().into_iter().collect()
+                } else {
+                    provider.models.clone()
+                };
+                let mut group = div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .w_full()
+                    .child(
+                        div()
+                            .text_size(dp(10.))
+                            .text_color(rgb(MUTED))
+                            .child(format!("上游 · {name}")),
+                    );
+                let mut row = div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .flex_wrap()
+                    .gap_1()
+                    .w_full();
+                if models.is_empty() {
+                    let active = current_provider == provider.id && current_model.is_none();
+                    let click_provider = provider.id.clone();
+                    row = row.child(toggle_chip(
+                        format!("model-switch-{provider_index}-default"),
+                        name,
+                        active,
+                        cx.listener(move |this, _, _, cx| {
+                            this.on_switch_provider_model(click_provider.clone(), None, cx);
+                        }),
+                    ));
+                } else {
+                    let default_model = provider.default_model.as_deref();
+                    for (model_index, model) in models.into_iter().enumerate() {
+                        let active = current_provider == provider.id
+                            && (current_model.as_deref() == Some(model.as_str())
+                                || (current_model.is_none()
+                                    && default_model == Some(model.as_str())));
+                        let click_provider = provider.id.clone();
+                        let click_model = Some(model.clone());
+                        row = row.child(toggle_chip(
+                            format!("model-switch-{provider_index}-{model_index}"),
+                            short_text(&model, 26),
+                            active,
+                            cx.listener(move |this, _, _, cx| {
+                                this.on_switch_provider_model(
+                                    click_provider.clone(),
+                                    click_model.clone(),
+                                    cx,
+                                );
+                            }),
+                        ));
+                    }
+                }
+                group = group.child(row);
+                list = list.child(group);
+            }
+            panel = panel.child(list);
         }
-        Some(row)
+        Some(panel)
     }
 
     fn render_quick_header(&mut self, cx: &mut Context<Self>) -> Div {

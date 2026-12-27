@@ -112,6 +112,7 @@ struct Launcher {
     renaming: bool,
     rename_id: Option<String>,
     session_menu: Option<SessionContextMenu>,
+    provider_picker_open: bool,
     workspace_editor_open: bool,
     workspace_loaded_id: Option<String>,
     workspace_dir_input: Entity<TextInput>,
