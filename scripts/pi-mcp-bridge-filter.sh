@@ -158,6 +158,10 @@ for arg in "${args[@]}"; do
 done
 args=("${filtered[@]}")
 
+if [ -n "${PIBOT_MODEL_ID:-}" ]; then
+  args=(--model "$PIBOT_MODEL_ID" "${args[@]}")
+fi
+
 raw_run_dir=""
 case "$PWD" in
   */runs/*/code)
@@ -249,6 +253,17 @@ isolated_flags=(
 
 if [ -n "$raw_file" ]; then
   "$PI_BIN" "${isolated_flags[@]}" "${args[@]}" | tee -a "$raw_file" | filter_json
+  status=$?
 else
   "$PI_BIN" "${isolated_flags[@]}" "${args[@]}" | filter_json
+  status=$?
 fi
+if [ -n "$raw_file" ] && [ -f "$raw_file" ]; then
+  pi_last="$(jq -c 'select(.type == "message_end" and .message.role == "assistant") | .message' "$raw_file" 2>/dev/null | tail -n 1)"
+  if [ -n "$pi_last" ] && [ "$(printf '%s' "$pi_last" | jq -r '.stopReason // ""')" = "error" ]; then
+    pi_error="$(printf '%s' "$pi_last" | jq -r '.errorMessage // ""')"
+    printf 'pi 请求失败: %s\n' "${pi_error:-未知错误}" >&2
+    exit 1
+  fi
+fi
+exit "$status"

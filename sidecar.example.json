@@ -30,7 +30,10 @@
       "attachment_args": [
         "@{{attachmentPath}}"
       ],
-      "model_source": "engine"
+      "model_env": {
+        "model": "PIBOT_MODEL_ID"
+      },
+      "model_source": "platform"
     }
   }
 }

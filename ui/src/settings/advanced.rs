@@ -58,7 +58,7 @@ impl Launcher {
                             .text_color(rgb(MUTED))
                             .whitespace_normal()
                             .child(
-                                "通常留空模型字段，由本机 pi 配置提供；Token 仅从环境变量读取，不落盘、不写日志。\
+                                "模型 ID 留空时由本机 pi 配置提供；填写 provider/model（如 qwen-token-plan-individual-cn/deepseek-v4.1-flash）可覆盖当前会话模型。Token 仅从环境变量读取，不落盘、不写日志。\
                                  心跳至少 1 秒且必须小于租约，租约不超过 3600 秒。",
                             ),
                     ),
