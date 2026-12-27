@@ -10,3 +10,4 @@ pub(crate) const KIND_HEARTBEAT: &str = HEARTBEAT_EVENT_KIND;
 pub(crate) const KIND_SETTLED: &str = SETTLED_EVENT_KIND;
 
 pub(crate) const MAX_AUTO_RECOVERIES: i64 = 3;
+pub(crate) const HARD_SIDE_CAP_SECONDS: u32 = 86_400;

@@ -85,6 +85,18 @@ impl Launcher {
         if let Some(bar) = self.render_computer_control_bar(cx) {
             view = view.child(bar);
         }
+        let active_run = self
+            .snapshot
+            .detail
+            .as_ref()
+            .and_then(|detail| detail.latest_run.as_ref())
+            .filter(|run| model::run_is_active(run))
+            .cloned();
+        if let Some(run) = active_run {
+            if let Some(bar) = self.render_run_progress(&run, false, cx) {
+                view = view.child(bar);
+            }
+        }
         let switcher = self.render_provider_switcher(cx);
         view = view.child(self.render_messages(cx));
         if let Some(switcher) = switcher {

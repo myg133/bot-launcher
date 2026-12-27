@@ -387,7 +387,9 @@ pub(crate) async fn dispatch_to_sidecar(state: AppState, run_id: String, request
             Ok(resp) if resp.status().is_success() => {
                 let now = iso_now();
                 let updated = sqlx::query(
-                    "UPDATE runs SET status = 'running', updated_at = ? \
+                    "UPDATE runs SET status = 'running', \
+                     phase = CASE WHEN phase = 'dispatching' THEN 'running' ELSE phase END, \
+                     updated_at = ? \
                      WHERE run_id = ? AND attempt_id = ? AND status = 'dispatching' \
                      AND cancel_requested = 0",
                 )
@@ -761,20 +763,23 @@ async fn finalize_cancelled_run(
     let now = iso_now();
     let result = match expected_attempt {
         Some(attempt_id) => sqlx::query(
-            "UPDATE runs SET status = 'cancelled', error_json = NULL, lease_until = NULL, \
-             updated_at = ? WHERE run_id = ? AND attempt_id = ? \
+            "UPDATE runs SET status = 'cancelled', phase = 'cancelled', error_json = NULL, \
+             lease_until = NULL, budget_started_at = NULL, cancel_reason = ?, updated_at = ? \
+             WHERE run_id = ? AND attempt_id = ? \
              AND status IN ('dispatching','running') AND cancel_requested = 1",
         )
+        .bind(reason)
         .bind(&now)
         .bind(run_id)
         .bind(attempt_id)
         .execute(&state.inner.pool)
         .await,
         None => sqlx::query(
-            "UPDATE runs SET status = 'cancelled', error_json = NULL, lease_until = NULL, \
-             updated_at = ? WHERE run_id = ? \
-             AND status IN ('dispatching','running') AND cancel_requested = 1",
+            "UPDATE runs SET status = 'cancelled', phase = 'cancelled', error_json = NULL, \
+             lease_until = NULL, budget_started_at = NULL, cancel_reason = ?, updated_at = ? \
+             WHERE run_id = ? AND status IN ('dispatching','running') AND cancel_requested = 1",
         )
+        .bind(reason)
         .bind(&now)
         .bind(run_id)
         .execute(&state.inner.pool)
@@ -862,7 +867,8 @@ async fn fail_run_for_attempt(
     let error_text = serde_json::to_string(&error).unwrap_or_else(|_| "{}".into());
     let result = match expected_attempt {
         Some(attempt_id) => sqlx::query(
-            "UPDATE runs SET status = 'failed', error_json = ?, lease_until = NULL, updated_at = ? \
+            "UPDATE runs SET status = 'failed', phase = 'failed', error_json = ?, \
+             lease_until = NULL, budget_started_at = NULL, updated_at = ? \
              WHERE run_id = ? AND attempt_id = ? AND status IN ('dispatching','running') \
              AND cancel_requested = 0",
         )
@@ -873,7 +879,8 @@ async fn fail_run_for_attempt(
         .execute(&state.inner.pool)
         .await,
         None => sqlx::query(
-            "UPDATE runs SET status = 'failed', error_json = ?, lease_until = NULL, updated_at = ? \
+            "UPDATE runs SET status = 'failed', phase = 'failed', error_json = ?, \
+             lease_until = NULL, budget_started_at = NULL, updated_at = ? \
              WHERE run_id = ? AND status IN ('dispatching','running') AND cancel_requested = 0",
         )
         .bind(&error_text)
@@ -917,7 +924,7 @@ pub(super) async fn get_run(
     Ok(Json(json!({ "run": run_view(&run) })))
 }
 
-pub(super) async fn notify_sidecar_cancel(state: &AppState, run_id: &str) -> bool {
+pub(crate) async fn notify_sidecar_cancel(state: &AppState, run_id: &str) -> bool {
     let url = format!(
         "{}/v1/runs/{}/cancel",
         state.inner.cfg.sidecar.url.trim_end_matches('/'),

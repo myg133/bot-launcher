@@ -174,6 +174,14 @@ impl Launcher {
         if heartbeat_interval_seconds >= lease_seconds {
             return Err("心跳间隔必须小于租约秒数".into());
         }
+        let idle_timeout_seconds = self
+            .snapshot
+            .settings
+            .as_ref()
+            .and_then(|payload| payload.settings.get("runtime"))
+            .and_then(|runtime| runtime.get("idleTimeoutSeconds"))
+            .and_then(Value::as_u64)
+            .unwrap_or(300) as u32;
         let width = Self::parse_u32_in_range("窗口宽度", &self.width_input, 360, 2_400, cx)?;
         let height = Self::parse_u32_in_range("窗口高度", &self.height_input, 240, 1_600, cx)?;
         let quick_height =
@@ -214,6 +222,7 @@ impl Launcher {
                 budget_seconds,
                 heartbeat_interval_seconds,
                 lease_seconds,
+                idle_timeout_seconds,
             },
             policy: model::PolicySettings {
                 security_preset: self.security_preset.clone(),
@@ -551,6 +560,17 @@ impl Launcher {
     ) {
         self.send_message(cx);
         TextInput::focus(&self.msg_input, window, cx);
+    }
+
+    pub(crate) fn on_extend_run(
+        &mut self,
+        run_id: String,
+        seconds: u32,
+        cx: &mut Context<Self>,
+    ) {
+        self.action_error = None;
+        let _ = self.cmd_tx.send(Command::ExtendRun { run_id, seconds });
+        cx.notify();
     }
 
     pub(crate) fn on_cancel_click(

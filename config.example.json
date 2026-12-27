@@ -10,6 +10,8 @@
   },
   "modelProxy": {
     "tokenGraceSeconds": 300,
+    "firstByteTimeoutSeconds": 120,
+    "streamIdleTimeoutSeconds": 120,
     "advertiseUrl": null
   },
   "sandbox": {
@@ -38,6 +40,7 @@
       "budgetSeconds": 1800,
       "heartbeatIntervalSeconds": 5,
       "leaseSeconds": 30,
+      "idleTimeoutSeconds": 300,
       "maxCostMicros": null,
       "inputPriceMicrosPer1k": 0,
       "outputPriceMicrosPer1k": 0

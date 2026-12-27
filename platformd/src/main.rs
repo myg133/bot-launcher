@@ -33,8 +33,10 @@ mod platform;
 mod recovery;
 mod retention;
 mod routines_api;
+mod run_activity;
 mod run_dispatch;
 mod run_events;
+mod run_watchdog;
 mod run_start;
 mod sandbox;
 mod settings_api;
@@ -113,6 +115,7 @@ use recovery::{
     wait_for_shutdown_signal,
 };
 use run_dispatch::{cancel_run, dispatch_to_sidecar, get_run, notify_sidecar_cancel};
+use run_watchdog::extend_run_handler;
 pub(crate) use run_dispatch::cancel_run_internal;
 pub(crate) use run_start::{
     build_workflow_step, danger_reason_for_tool, effective_mcp_mode, parse_workflow_json,
@@ -139,8 +142,8 @@ use uuid::Uuid;
 
 pub(crate) use auth::{api_auth_middleware, check_callback_auth};
 pub(crate) use constants::{
-    KIND_HEARTBEAT, KIND_SETTLED, KIND_STEP_COMPLETED, KIND_TOOL_CALL, KIND_TURN,
-    MAX_AUTO_RECOVERIES,
+    HARD_SIDE_CAP_SECONDS, KIND_HEARTBEAT, KIND_SETTLED, KIND_STEP_COMPLETED, KIND_TOOL_CALL,
+    KIND_TURN, MAX_AUTO_RECOVERIES,
 };
 pub(crate) use errors::{db_error, AppError};
 pub(crate) use helpers::{

@@ -44,6 +44,17 @@ pub(super) async fn init_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     ensure_column(pool, "runs", "provisional_text", "TEXT NOT NULL DEFAULT ''").await?;
     ensure_column(pool, "runs", "thinking_text", "TEXT NOT NULL DEFAULT ''").await?;
     ensure_column(pool, "runs", "routine_id", "TEXT").await?;
+    ensure_column(pool, "runs", "budget_seconds", "INTEGER NOT NULL DEFAULT 0").await?;
+    ensure_column(pool, "runs", "budget_active_ms", "INTEGER NOT NULL DEFAULT 0").await?;
+    ensure_column(pool, "runs", "budget_started_at", "TEXT").await?;
+    ensure_column(pool, "runs", "idle_timeout_seconds", "INTEGER NOT NULL DEFAULT 0").await?;
+    ensure_column(pool, "runs", "phase", "TEXT NOT NULL DEFAULT ''").await?;
+    ensure_column(pool, "runs", "last_activity_at", "TEXT").await?;
+    ensure_column(pool, "runs", "last_activity_kind", "TEXT").await?;
+    ensure_column(pool, "runs", "active_tool_count", "INTEGER NOT NULL DEFAULT 0").await?;
+    ensure_column(pool, "runs", "active_model_count", "INTEGER NOT NULL DEFAULT 0").await?;
+    ensure_column(pool, "runs", "budget_warned", "INTEGER NOT NULL DEFAULT 0").await?;
+    ensure_column(pool, "runs", "cancel_reason", "TEXT").await?;
     Ok(())
 }
 
@@ -211,18 +222,16 @@ pub(super) async fn build_recovery_run_request(
     let task_cost_limit = task_policy
         .as_ref()
         .and_then(|policy| policy.max_cost_micros);
-    let task_deadline_row = sqlx::query("SELECT task_deadline_at FROM runs WHERE run_id = ?")
-        .bind(run_id)
-        .fetch_optional(&state.inner.pool)
-        .await
-        .map_err(|e| format!("读取任务截止时间失败: {e}"))?;
+    let task_deadline_row = sqlx::query(
+        "SELECT task_deadline_at FROM runs WHERE run_id = ?",
+    )
+    .bind(run_id)
+    .fetch_optional(&state.inner.pool)
+    .await
+    .map_err(|e| format!("读取任务截止时间失败: {e}"))?;
     let task_deadline_at: Option<String> = task_deadline_row
-        .and_then(|row| row.try_get("task_deadline_at").ok().flatten());
-    let effective_budget_seconds = task_policy
         .as_ref()
-        .and_then(|policy| policy.max_budget_seconds)
-        .map(|max| max.min(settings.runtime.budget_seconds))
-        .unwrap_or(settings.runtime.budget_seconds);
+        .and_then(|row| row.try_get("task_deadline_at").ok().flatten());
     let resolved = advanced::resolve_runtime(
         &state.inner.pool,
         &settings,
@@ -239,28 +248,18 @@ pub(super) async fn build_recovery_run_request(
     .await
     .map_err(|e| format!("读取 agent 会话失败: {e}"))?;
     let now = Utc::now();
-    let deadline = match task_deadline_at.as_deref().and_then(parse_iso_time) {
-        Some(deadline) => {
-            if now >= deadline {
-                return Err("任务预算已耗尽".to_string());
-            }
-            deadline
+    if let Some(deadline) = task_deadline_at.as_deref().and_then(parse_iso_time) {
+        if now >= deadline {
+            return Err("任务预算已耗尽".to_string());
         }
-        None => match task_policy
-            .as_ref()
-            .and_then(|policy| policy.max_budget_seconds)
-        {
-            Some(max) => now + ChronoDuration::seconds(max as i64),
-            None => now
-                + ChronoDuration::seconds((effective_budget_seconds as i64) + 60),
-        },
-    };
+    }
+    let hard_deadline = now + ChronoDuration::seconds(HARD_SIDE_CAP_SECONDS as i64);
     let model_access = crate::model_proxy::issue_model_access(
         state,
         run_id,
         &attempt_id,
         session_id,
-        deadline,
+        hard_deadline,
         resolved.base_url.as_deref(),
         resolved.model_token_env.as_deref(),
         resolved.model_id.as_deref(),
@@ -281,8 +280,8 @@ pub(super) async fn build_recovery_run_request(
         model_id: model_access.model_id.or(resolved.model_id),
         base_url: model_access.base_url,
         model_token: model_access.token,
-        budget_seconds: Some(effective_budget_seconds),
-        deadline_at: Some(iso_seconds(deadline)),
+        budget_seconds: Some(HARD_SIDE_CAP_SECONDS),
+        deadline_at: Some(iso_seconds(hard_deadline)),
         heartbeat_interval_seconds: Some(settings.runtime.heartbeat_interval_seconds),
         max_tokens: None,
         max_cost: runtime_max_cost_micros.map(|v| v as f64 / 1_000_000.0),
@@ -313,6 +312,8 @@ async fn resume_interrupted_workflow_run(
     let resume_count: i64 = row.try_get("resume_count").unwrap_or(0);
     let cancel_requested: i64 = row.try_get("cancel_requested").unwrap_or(0);
     let output_json: Option<String> = row.try_get("output_json").ok().flatten();
+    let effective_budget_seconds: u32 = row.try_get("budget_seconds").unwrap_or(0);
+    let idle_timeout_seconds: u32 = row.try_get("idle_timeout_seconds").unwrap_or(0);
     let workflow = parse_workflow_json(workflow_json.as_deref());
     if workflow.is_empty()
         || cancel_requested != 0
@@ -339,11 +340,17 @@ async fn resume_interrupted_workflow_run(
     let updated = sqlx::query(
         "UPDATE runs SET attempt_id = ?, step_json = ?, status = 'dispatching', \
          provisional_text = '', error_json = NULL, lease_until = NULL, cancel_requested = 0, \
-         resume_count = resume_count + 1, updated_at = ? \
-         WHERE run_id = ? AND status IN ('dispatching','running')",
+         phase = 'dispatching', last_activity_at = ?, last_activity_kind = 'recovered', \
+         budget_started_at = ?, active_tool_count = 0, active_model_count = 0, \
+         budget_seconds = ?, idle_timeout_seconds = ?, resume_count = resume_count + 1, \
+         updated_at = ? WHERE run_id = ? AND status IN ('dispatching','running')",
     )
     .bind(&attempt_id)
     .bind(&step_json)
+    .bind(&now)
+    .bind(&now)
+    .bind(effective_budget_seconds)
+    .bind(idle_timeout_seconds)
     .bind(&now)
     .bind(&run_id)
     .execute(&state.inner.pool)
@@ -393,6 +400,8 @@ async fn recover_lease_expired_run(
     let resume_count: i64 = row.try_get("resume_count").unwrap_or(0);
     let cancel_requested: i64 = row.try_get("cancel_requested").unwrap_or(0);
     let output_json: Option<String> = row.try_get("output_json").ok().flatten();
+    let effective_budget_seconds: u32 = row.try_get("budget_seconds").unwrap_or(0);
+    let idle_timeout_seconds: u32 = row.try_get("idle_timeout_seconds").unwrap_or(0);
     if cancel_requested != 0
         || resume_count >= MAX_AUTO_RECOVERIES
         || output_json.is_some()
@@ -417,12 +426,18 @@ async fn recover_lease_expired_run(
     let updated = sqlx::query(
         "UPDATE runs SET attempt_id = ?, step_json = ?, status = 'dispatching', \
          provisional_text = '', error_json = NULL, lease_until = NULL, \
-         resume_count = resume_count + 1, updated_at = ? \
-         WHERE run_id = ? AND attempt_id = ? AND status IN ('dispatching','running') \
+         phase = 'dispatching', last_activity_at = ?, last_activity_kind = 'recovered', \
+         budget_started_at = ?, active_tool_count = 0, active_model_count = 0, \
+         budget_seconds = ?, idle_timeout_seconds = ?, resume_count = resume_count + 1, \
+         updated_at = ? WHERE run_id = ? AND attempt_id = ? AND status IN ('dispatching','running') \
          AND cancel_requested = 0 AND output_json IS NULL",
     )
     .bind(&attempt_id)
     .bind(&step_json)
+    .bind(&now)
+    .bind(&now)
+    .bind(effective_budget_seconds)
+    .bind(idle_timeout_seconds)
     .bind(&now)
     .bind(&run_id)
     .bind(&old_attempt_id)

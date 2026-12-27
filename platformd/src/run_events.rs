@@ -40,8 +40,9 @@ fn normalize_engine_error(mut error: Error) -> Error {
         error.details = None;
         error.retryable = Some(false);
     }
-    if error.code == "TIMEOUT" && error.message.contains("引擎长时间无输出") {
-        error.message = "运行超时：已达到「单次运行超时」上限，任务被终止。可在「设置 → 运行」调大超时，或把长任务拆分/改用后台任务。".into();
+    if error.code == "TIMEOUT" {
+        error.code = "RUN_BUDGET_EXCEEDED".into();
+        error.message = "运行超时：已达到运行时间上限，任务被终止。可点击「延长」继续，或调大「设置 → 运行」中的预算。".into();
         error.details = None;
         error.retryable = Some(true);
     }
@@ -112,7 +113,8 @@ pub(super) async fn handle_heartbeat(state: &AppState, event: &Value) -> Result<
     let now = iso_now();
     sqlx::query(
         "UPDATE runs SET lease_until = ?, updated_at = ?, \
-         status = CASE WHEN status = 'dispatching' THEN 'running' ELSE status END \
+         status = CASE WHEN status = 'dispatching' THEN 'running' ELSE status END, \
+         phase = CASE WHEN phase = 'dispatching' THEN 'running' ELSE phase END \
          WHERE run_id = ?",
     )
     .bind(&lease_until)
@@ -201,12 +203,16 @@ fn maybe_retry_history_unavailable<'a>(
     let updated = sqlx::query(
         "UPDATE runs SET attempt_id = ?, step_json = ?, status = 'dispatching', \
          provisional_text = '', error_json = NULL, lease_until = NULL, \
+         phase = 'dispatching', last_activity_at = ?, last_activity_kind = 'recovered', \
+         budget_started_at = ?, active_tool_count = 0, active_model_count = 0, \
          resume_count = resume_count + 1, updated_at = ? \
          WHERE run_id = ? AND attempt_id = ? AND status IN ('dispatching','running') \
          AND cancel_requested = 0 AND output_json IS NULL",
     )
     .bind(&attempt_id)
     .bind(&step_json)
+    .bind(&now)
+    .bind(&now)
     .bind(&now)
     .bind(&run.run_id)
     .bind(&run.attempt_id)
@@ -337,10 +343,12 @@ pub(super) async fn handle_settled(
     };
 
     let updated = sqlx::query(
-        "UPDATE runs SET status = ?, output_json = ?, error_json = ?, \
-         lease_until = NULL, usage_json = COALESCE(?, usage_json), updated_at = ? \
+        "UPDATE runs SET status = ?, phase = ?, output_json = ?, error_json = ?, \
+         lease_until = NULL, budget_started_at = NULL, active_tool_count = 0, \
+         active_model_count = 0, usage_json = COALESCE(?, usage_json), updated_at = ? \
          WHERE run_id = ? AND status IN ('dispatching','running')",
     )
+    .bind(final_status)
     .bind(final_status)
     .bind(&output_json)
     .bind(&error_json)
@@ -360,6 +368,9 @@ pub(super) async fn handle_settled(
     let _ = workspace::set_run_status(&workdir, &run.run_id, final_status).await;
     if final_status == "cancelled" {
         let _ = approvals::expire_for_run(&state.inner.pool, &run.run_id, "run_cancelled").await;
+    }
+    if final_status != "suspended" {
+        let _ = handoff::cancel_pending_for_run(&state.inner.pool, &run.run_id, "run_terminal").await;
     }
     let _ = approvals::record_audit(
         &state.inner.pool,
@@ -638,8 +649,8 @@ mod tests {
             retryable: Some(true),
         };
         let normalized = normalize_engine_error(error);
-        assert_eq!(normalized.code, "TIMEOUT");
-        assert!(normalized.message.contains("单次运行超时"));
+        assert_eq!(normalized.code, "RUN_BUDGET_EXCEEDED");
+        assert!(normalized.message.contains("运行时间上限"));
         assert!(!normalized.message.contains("长时间无输出"));
         assert_eq!(normalized.retryable, Some(true));
     }

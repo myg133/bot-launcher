@@ -593,6 +593,47 @@ async fn resolve_question_handler(
     Ok(Json(json!({"ok": true, "question": question})))
 }
 
+pub async fn cancel_pending_for_run(
+    pool: &SqlitePool,
+    run_id: &str,
+    reason: &str,
+) -> Result<(), sqlx::Error> {
+    let now = crate::iso_now();
+    let rows = sqlx::query(
+        "SELECT id, session_id FROM user_questions WHERE run_id = ? AND status = 'pending'",
+    )
+    .bind(run_id)
+    .fetch_all(pool)
+    .await?;
+    for row in rows {
+        let id: String = row.try_get("id").unwrap_or_default();
+        let session_id: String = row.try_get("session_id").unwrap_or_default();
+        let result = sqlx::query(
+            "UPDATE user_questions SET status='cancelled', resolved_at=? \
+             WHERE id=? AND status='pending'",
+        )
+        .bind(&now)
+        .bind(&id)
+        .execute(pool)
+        .await?;
+        if result.rows_affected() > 0 {
+            let _ = crate::approvals::record_audit(
+                pool,
+                "user_question",
+                "cancelled",
+                "platform",
+                Some(&session_id),
+                Some(run_id),
+                Some("ask_user"),
+                None,
+                json!({"questionId": id, "reason": reason}),
+            )
+            .await;
+        }
+    }
+    Ok(())
+}
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route(

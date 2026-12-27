@@ -92,6 +92,16 @@ impl Launcher {
             body = body.child(bar);
         }
         body = body.child(self.render_quick_messages(cx));
+        let active_run = self
+            .snapshot
+            .detail
+            .as_ref()
+            .and_then(|detail| detail.latest_run.as_ref())
+            .filter(|run| model::run_is_active(run))
+            .cloned();
+        let progress_bar = active_run
+            .as_ref()
+            .and_then(|run| self.render_run_progress(run, true, cx));
         let switcher = self.render_provider_switcher(cx);
         let mut root = div()
             .relative()
@@ -110,6 +120,9 @@ impl Launcher {
             .child(self.render_quick_header(cx));
         if let Some(switcher) = switcher {
             root = root.child(switcher);
+        }
+        if let Some(bar) = progress_bar {
+            root = root.child(bar);
         }
         root.child(body)
             .child(self.render_quick_composer(cx))

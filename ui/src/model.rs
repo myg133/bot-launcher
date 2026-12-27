@@ -59,6 +59,16 @@ pub struct RunView {
     pub user_question: Option<Value>,
     pub lease_until: Option<String>,
     pub agent_session_id: Option<String>,
+    pub budget_seconds: u32,
+    pub budget_used_ms: i64,
+    pub budget_remaining_seconds: i64,
+    pub idle_timeout_seconds: u32,
+    pub phase: String,
+    pub last_activity_at: Option<String>,
+    pub last_activity_kind: Option<String>,
+    pub active_tool_count: i64,
+    pub active_model_count: i64,
+    pub cancel_reason: Option<String>,
     pub events: Vec<RunEventView>,
 }
 
@@ -136,6 +146,12 @@ pub struct RuntimeSettings {
     pub heartbeat_interval_seconds: u32,
     #[serde(default)]
     pub lease_seconds: u32,
+    #[serde(default = "default_idle_timeout_seconds")]
+    pub idle_timeout_seconds: u32,
+}
+
+fn default_idle_timeout_seconds() -> u32 {
+    300
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -554,6 +570,22 @@ pub fn parse_session_detail(v: &Value) -> SessionDetail {
             .cloned(),
         lease_until: opt_s(r, "leaseUntil"),
         agent_session_id: opt_s(r, "agentSessionId"),
+        budget_seconds: r.get("budgetSeconds").and_then(Value::as_u64).unwrap_or(0) as u32,
+        budget_used_ms: r.get("budgetUsedMs").and_then(Value::as_i64).unwrap_or(0),
+        budget_remaining_seconds: r
+            .get("budgetRemainingSeconds")
+            .and_then(Value::as_i64)
+            .unwrap_or(0),
+        idle_timeout_seconds: r
+            .get("idleTimeoutSeconds")
+            .and_then(Value::as_u64)
+            .unwrap_or(0) as u32,
+        phase: s(r, "phase"),
+        last_activity_at: opt_s(r, "lastActivityAt").filter(|v| !v.is_empty()),
+        last_activity_kind: opt_s(r, "lastActivityKind").filter(|v| !v.is_empty()),
+        active_tool_count: r.get("activeToolCount").and_then(Value::as_i64).unwrap_or(0),
+        active_model_count: r.get("activeModelCount").and_then(Value::as_i64).unwrap_or(0),
+        cancel_reason: opt_s(r, "cancelReason").filter(|v| !v.is_empty()),
         events: r
             .get("events")
             .and_then(Value::as_array)

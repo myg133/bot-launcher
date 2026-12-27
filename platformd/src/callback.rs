@@ -204,6 +204,7 @@ pub(super) async fn handle_turn(
     if update.rows_affected() == 0 {
         return Err(AppError::conflict("RUN_TERMINAL", "run 已收尾"));
     }
+    crate::run_activity::touch(&state.inner.pool, &run.run_id, "turn", "model").await;
     record_run_event(
         &state.inner.pool,
         &run.session_id,

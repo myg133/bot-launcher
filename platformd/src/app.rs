@@ -97,6 +97,7 @@ pub(super) async fn run() -> Result<(), String> {
         }),
     };
     crate::engines::sync_sidecar_timeout_limit(&state, 86_400).await;
+    crate::run_watchdog::ensure_active_defaults(&state).await;
     reconcile_active_runs(&state).await;
     let retention = cua::screenshot_retention_secs();
     match cua::cleanup_screenshots(&state.inner.pool, retention).await {
@@ -129,6 +130,7 @@ pub(super) async fn run() -> Result<(), String> {
     }
     tokio::spawn(retention::cleanup_loop(state.clone()));
     tokio::spawn(reap_stale_runs(state.clone()));
+    crate::run_watchdog::spawn_run_watchdog(state.clone());
     tokio::spawn(routine_scheduler(state.clone()));
     tokio::spawn(advanced::startup(state.clone()));
     spawn_sidecar_supervisor(state.clone());
@@ -162,6 +164,7 @@ pub(super) async fn run() -> Result<(), String> {
         .route("/api/sessions/{id}/messages", post(post_message))
         .route("/api/runs/{id}", get(get_run))
         .route("/api/runs/{id}/cancel", post(cancel_run))
+        .route("/api/runs/{id}/extend", post(extend_run_handler))
         .route("/api/tools", get(list_tools))
         .route(
             "/api/maintenance/cleanup",

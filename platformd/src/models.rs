@@ -1,4 +1,5 @@
 use agent_sidecar_contracts::{Error, StepSpec};
+use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::sqlite::SqlitePool;
@@ -22,6 +23,17 @@ pub(crate) struct RunRow {
     pub(crate) agent_session_id: Option<String>,
     pub(crate) lease_until: Option<String>,
     pub(crate) cancel_requested: bool,
+    pub(crate) budget_seconds: u32,
+    pub(crate) budget_active_ms: i64,
+    pub(crate) budget_started_at: Option<String>,
+    pub(crate) idle_timeout_seconds: u32,
+    pub(crate) phase: String,
+    pub(crate) last_activity_at: Option<String>,
+    pub(crate) last_activity_kind: Option<String>,
+    pub(crate) active_tool_count: i64,
+    pub(crate) active_model_count: i64,
+    pub(crate) budget_warned: bool,
+    pub(crate) cancel_reason: Option<String>,
     pub(crate) created_at: String,
     pub(crate) updated_at: String,
 }
@@ -57,6 +69,17 @@ pub(crate) fn run_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<RunRow, sqlx
         agent_session_id: row.try_get("agent_session_id")?,
         lease_until: row.try_get("lease_until")?,
         cancel_requested: cancel_int != 0,
+        budget_seconds: row.try_get("budget_seconds").unwrap_or(0),
+        budget_active_ms: row.try_get("budget_active_ms").unwrap_or(0),
+        budget_started_at: row.try_get("budget_started_at").ok().flatten(),
+        idle_timeout_seconds: row.try_get("idle_timeout_seconds").unwrap_or(0),
+        phase: row.try_get("phase").unwrap_or_default(),
+        last_activity_at: row.try_get("last_activity_at").ok().flatten(),
+        last_activity_kind: row.try_get("last_activity_kind").ok().flatten(),
+        active_tool_count: row.try_get("active_tool_count").unwrap_or(0),
+        active_model_count: row.try_get("active_model_count").unwrap_or(0),
+        budget_warned: row.try_get::<i64, _>("budget_warned").unwrap_or(0) != 0,
+        cancel_reason: row.try_get("cancel_reason").ok().flatten(),
         created_at: row.try_get("created_at")?,
         updated_at: row.try_get("updated_at")?,
     })
@@ -69,7 +92,9 @@ pub(crate) async fn fetch_run(
     let row = sqlx::query(
         "SELECT run_id, attempt_id, session_id, status, instruction, step_json, \
          provisional_text, thinking_text, output_json, error_json, usage_json, agent_session_id, \
-         lease_until, cancel_requested, created_at, updated_at \
+         lease_until, cancel_requested, budget_seconds, budget_active_ms, budget_started_at, \
+         idle_timeout_seconds, phase, last_activity_at, last_activity_kind, active_tool_count, \
+         active_model_count, budget_warned, cancel_reason, created_at, updated_at \
          FROM runs WHERE run_id = ?",
     )
     .bind(run_id)
@@ -94,6 +119,16 @@ pub(crate) struct RunView {
     pub(crate) agent_session_id: Option<String>,
     pub(crate) lease_until: Option<String>,
     pub(crate) cancel_requested: bool,
+    pub(crate) budget_seconds: u32,
+    pub(crate) budget_used_ms: i64,
+    pub(crate) budget_remaining_seconds: i64,
+    pub(crate) idle_timeout_seconds: u32,
+    pub(crate) phase: String,
+    pub(crate) last_activity_at: Option<String>,
+    pub(crate) last_activity_kind: Option<String>,
+    pub(crate) active_tool_count: i64,
+    pub(crate) active_model_count: i64,
+    pub(crate) cancel_reason: Option<String>,
     pub(crate) created_at: String,
     pub(crate) updated_at: String,
 }
@@ -102,7 +137,40 @@ pub(crate) fn parse_json_column(value: Option<&String>) -> Option<Value> {
     value.and_then(|text| serde_json::from_str(text).ok())
 }
 
+fn run_budget_used_ms(row: &RunRow) -> i64 {
+    let mut used = row.budget_active_ms.max(0);
+    if matches!(row.status.as_str(), "dispatching" | "running") {
+        if let Some(started) = row
+            .budget_started_at
+            .as_deref()
+            .and_then(crate::parse_iso_time)
+        {
+            let elapsed = Utc::now().signed_duration_since(started).num_milliseconds();
+            if elapsed > 0 {
+                used = used.saturating_add(elapsed);
+            }
+        }
+    }
+    used
+}
+
 pub(crate) fn run_view(row: &RunRow) -> RunView {
+    let budget_used_ms = run_budget_used_ms(row);
+    let budget_remaining_seconds = if row.budget_seconds == 0 {
+        0
+    } else {
+        let budget_ms = (row.budget_seconds as i64).saturating_mul(1000);
+        (budget_ms.saturating_sub(budget_used_ms).max(0)) / 1000
+    };
+    let phase = if row.phase.trim().is_empty() {
+        if matches!(row.status.as_str(), "dispatching" | "running") {
+            "running".to_string()
+        } else {
+            row.status.clone()
+        }
+    } else {
+        row.phase.clone()
+    };
     RunView {
         run_id: row.run_id.clone(),
         attempt_id: row.attempt_id.clone(),
@@ -117,6 +185,16 @@ pub(crate) fn run_view(row: &RunRow) -> RunView {
         agent_session_id: row.agent_session_id.clone(),
         lease_until: row.lease_until.clone(),
         cancel_requested: row.cancel_requested,
+        budget_seconds: row.budget_seconds,
+        budget_used_ms,
+        budget_remaining_seconds,
+        idle_timeout_seconds: row.idle_timeout_seconds,
+        phase,
+        last_activity_at: row.last_activity_at.clone(),
+        last_activity_kind: row.last_activity_kind.clone(),
+        active_tool_count: row.active_tool_count,
+        active_model_count: row.active_model_count,
+        cancel_reason: row.cancel_reason.clone(),
         created_at: row.created_at.clone(),
         updated_at: row.updated_at.clone(),
     }

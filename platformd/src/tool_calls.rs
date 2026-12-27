@@ -246,6 +246,7 @@ async fn handle_tool_call(
         ));
         return serde_json::to_value(response).map_err(|_| AppError::internal());
     }
+    crate::run_activity::touch(&state.inner.pool, &run.run_id, "tool_call", "tool").await;
 
     const FORBIDDEN_KEYS: [&str; 7] = [
         "runId",
@@ -407,6 +408,8 @@ async fn handle_tool_call(
                 }
             }
         }
+        let _tool_activity =
+            crate::run_activity::begin_tool(&state.inner.pool, &run.run_id, &call.tool_name).await;
         match mcp::call_tool(&server, tool_name, &call.args).await {
             Ok(value) => {
                 let _ = approvals::record_audit(
@@ -588,6 +591,8 @@ async fn handle_tool_call(
         app: Some(state.clone()),
         extra_workdirs: advanced::work_location_roots(&state.inner.pool, &run.session_id).await,
     };
+    let _tool_activity =
+        crate::run_activity::begin_tool(&state.inner.pool, &run.run_id, &call.tool_name).await;
     match tools::execute_tool(def, &call.args, &notes_dir, &ctx).await {
         Ok(value) => {
             let _ = approvals::record_audit(

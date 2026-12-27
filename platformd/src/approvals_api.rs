@@ -112,13 +112,17 @@ async fn resume_step_approval(
         "UPDATE runs SET attempt_id = ?, step_json = ?, pending_step_json = NULL, \
          step_index = ?, step_attempt = 0, step_executions = step_executions + 1, \
          status = 'dispatching', provisional_text = '', error_json = NULL, \
-         lease_until = NULL, updated_at = ? \
+         lease_until = NULL, phase = 'dispatching', last_activity_at = ?, \
+         last_activity_kind = 'step_approved', budget_started_at = ?, \
+         active_tool_count = 0, active_model_count = 0, updated_at = ? \
          WHERE run_id = ? AND status = 'suspended' AND cancel_requested = 0 \
          AND output_json IS NULL",
     )
     .bind(&attempt_id)
     .bind(&step_json)
     .bind(next_step_index)
+    .bind(&now)
+    .bind(&now)
     .bind(&now)
     .bind(&approval.run_id)
     .execute(&state.inner.pool)

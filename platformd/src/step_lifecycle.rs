@@ -172,6 +172,7 @@ pub(super) async fn handle_step_completed(
     let completed: StepCompletedEvent = serde_json::from_value(event.clone()).map_err(|e| {
         AppError::bad_request("INVALID_PAYLOAD", format!("step_completed 事件格式错误: {e}"))
     })?;
+    crate::run_activity::touch(&state.inner.pool, &run.run_id, "step_completed", "running").await;
     let cb_id = callback_id_for(callback_id);
     let now = iso_now();
     let usage_json = completed
@@ -382,12 +383,15 @@ pub(super) async fn handle_step_completed(
                         "UPDATE runs SET pending_step_json = ?, step_outputs_json = ?, \
                          output_json = NULL, provisional_text = '', error_json = NULL, \
                          usage_json = COALESCE(?, usage_json), lease_until = NULL, \
-                         updated_at = ?, status = 'suspended' \
+                         updated_at = ?, status = 'suspended', phase = 'waiting_approval', \
+                         budget_started_at = NULL, last_activity_at = ?, \
+                         last_activity_kind = 'waiting_approval' \
                          WHERE run_id = ? AND status IN ('dispatching','running')",
                     )
                     .bind(&step_json)
                     .bind(&outputs_json)
                     .bind(usage_json.as_deref())
+                    .bind(&now)
                     .bind(&now)
                     .bind(&run.run_id)
                     .execute(&state.inner.pool)

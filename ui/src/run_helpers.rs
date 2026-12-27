@@ -753,3 +753,137 @@ pub(crate) fn yes_no(value: bool) -> &'static str {
         "否"
     }
 }
+
+pub(crate) fn run_phase_label(run: &model::RunView) -> &'static str {
+    if run.cancel_requested {
+        return "取消中";
+    }
+    match run.phase.as_str() {
+        "dispatching" => "提交中",
+        "model" => "模型生成中",
+        "tool" => "执行工具",
+        "waiting_approval" => "等待审批",
+        "waiting_user" => "等待回答",
+        "running" => "运行中",
+        "suspended" => "已暂停",
+        "completed" => "已完成",
+        "failed" => "失败",
+        "cancelled" => "已取消",
+        _ => "运行中",
+    }
+}
+
+pub(crate) fn last_activity_label(kind: Option<&str>) -> String {
+    let Some(kind) = kind else {
+        return "等待活动".into();
+    };
+    if let Some(tool) = kind.strip_prefix("tool:") {
+        return format!("工具 {tool}");
+    }
+    match kind {
+        "turn" | "model_chunk" => "模型输出".into(),
+        "step_completed" => "步骤完成".into(),
+        "tool_call" => "工具调用".into(),
+        "tool_result" => "工具返回".into(),
+        "model_request" => "模型请求".into(),
+        "model_response" => "模型响应".into(),
+        "model_end" => "模型结束".into(),
+        "model_first_byte_timeout" => "模型首包超时".into(),
+        "waiting_approval" => "等待审批".into(),
+        "waiting_user" => "等待回答".into(),
+        "extended" => "已延长预算".into(),
+        "recovered" => "已恢复".into(),
+        "queued" => "已提交".into(),
+        other => other.to_string(),
+    }
+}
+
+pub(crate) fn format_seconds(total: i64) -> String {
+    let total = total.max(0);
+    let hours = total / 3600;
+    let minutes = (total % 3600) / 60;
+    let seconds = total % 60;
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{minutes:02}:{seconds:02}")
+    }
+}
+
+pub(crate) fn activity_clock(iso: Option<&str>) -> Option<String> {
+    let bytes = iso?.as_bytes();
+    if bytes.len() < 16 || bytes[10] != b'T' {
+        return None;
+    }
+    let hh: u32 = iso?[11..13].parse().ok()?;
+    let mm: u32 = iso?[14..16].parse().ok()?;
+    let local = (hh * 60 + mm + 8 * 60) % (24 * 60);
+    Some(format!("{:02}:{:02}", local / 60, local % 60))
+}
+
+impl Launcher {
+    pub(crate) fn render_run_progress(
+        &self,
+        run: &model::RunView,
+        compact: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        if !model::run_is_active(run) {
+            return None;
+        }
+        let phase = run_phase_label(run);
+        let used = format_seconds(run.budget_used_ms / 1000);
+        let remaining = if run.budget_seconds > 0 {
+            format_seconds(run.budget_remaining_seconds)
+        } else {
+            "不限".into()
+        };
+        let activity = last_activity_label(run.last_activity_kind.as_deref());
+        let clock = activity_clock(run.last_activity_at.as_deref());
+        let summary = if compact {
+            format!(
+                "{phase} · 剩余 {remaining} · {activity}{}",
+                clock.map(|value| format!(" {value}")).unwrap_or_default()
+            )
+        } else {
+            format!(
+                "{phase} · 已用 {used} · 剩余 {remaining} · 最近活动 {activity}{}",
+                clock.map(|value| format!(" {value}")).unwrap_or_default()
+            )
+        };
+        let mut row = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .w_full()
+            .flex_none()
+            .px_3()
+            .py_1()
+            .bg(rgb(0x0d1117))
+            .border_b_1()
+            .border_color(rgb(BORDER))
+            .child(div().flex_none().size(dp(6.)).rounded_full().bg(rgb(ACCENT)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .truncate()
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .child(summary),
+            );
+        if run.budget_seconds > 0 && !run.cancel_requested {
+            let run_id = run.run_id.clone();
+            row = row.child(action_button(
+                format!("extend-run-{}", run.run_id),
+                if compact { "+10分" } else { "延长 +10 分钟" },
+                ButtonKind::Ghost,
+                cx.listener(move |this, _, _, cx| {
+                    this.on_extend_run(run_id.clone(), 600, cx);
+                }),
+            ));
+        }
+        Some(row)
+    }
+}

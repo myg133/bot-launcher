@@ -348,6 +348,7 @@ pub(crate) fn start_run_for_session_with_attachments<'a>(
         .and_then(|policy| policy.max_budget_seconds)
         .map(|max| max.min(settings.runtime.budget_seconds))
         .unwrap_or(settings.runtime.budget_seconds);
+    let idle_timeout_seconds = settings.runtime.idle_timeout_seconds;
     let task_deadline_dt = task_policy
         .as_ref()
         .and_then(|policy| policy.max_budget_seconds)
@@ -463,9 +464,7 @@ pub(crate) fn start_run_for_session_with_attachments<'a>(
     } else {
         Some(serde_json::to_string(&workflow).map_err(|_| AppError::internal())?)
     };
-    let deadline = task_deadline_dt.unwrap_or_else(|| {
-        Utc::now() + ChronoDuration::seconds((effective_budget_seconds as i64) + 60)
-    });
+    let hard_deadline = Utc::now() + ChronoDuration::seconds(HARD_SIDE_CAP_SECONDS as i64);
     let resolved = advanced::resolve_runtime(
         &state.inner.pool,
         &settings,
@@ -478,7 +477,7 @@ pub(crate) fn start_run_for_session_with_attachments<'a>(
         &run_id,
         &attempt_id,
         session_id,
-        deadline,
+        hard_deadline,
         resolved.base_url.as_deref(),
         resolved.model_token_env.as_deref(),
         resolved.model_id.as_deref(),
@@ -501,8 +500,8 @@ pub(crate) fn start_run_for_session_with_attachments<'a>(
         model_id,
         base_url: model_access.base_url,
         model_token: model_access.token,
-        budget_seconds: Some(effective_budget_seconds),
-        deadline_at: Some(iso_seconds(deadline)),
+        budget_seconds: Some(HARD_SIDE_CAP_SECONDS),
+        deadline_at: Some(iso_seconds(hard_deadline)),
         heartbeat_interval_seconds: Some(settings.runtime.heartbeat_interval_seconds),
         max_tokens: None,
         max_cost: runtime_max_cost_micros.map(|v| v as f64 / 1_000_000.0),
@@ -528,8 +527,9 @@ pub(crate) fn start_run_for_session_with_attachments<'a>(
     sqlx::query(
         "INSERT INTO runs(run_id, attempt_id, session_id, trace_id, status, instruction, step_json, \
          workflow_json, step_index, step_attempt, task_deadline_at, step_executions, \
-         created_at, updated_at) \
-         VALUES(?, ?, ?, ?, 'dispatching', ?, ?, ?, 0, 0, ?, ?, ?, ?)",
+         budget_seconds, budget_active_ms, budget_started_at, idle_timeout_seconds, \
+         phase, last_activity_at, last_activity_kind, budget_warned, created_at, updated_at) \
+         VALUES(?, ?, ?, ?, 'dispatching', ?, ?, ?, 0, 0, ?, ?, ?, 0, ?, ?, 'dispatching', ?, 'queued', 0, ?, ?)",
     )
     .bind(&run_id)
     .bind(&attempt_id)
@@ -540,6 +540,10 @@ pub(crate) fn start_run_for_session_with_attachments<'a>(
     .bind(&workflow_json)
     .bind(&task_deadline_at_text)
     .bind(initial_step_executions)
+    .bind(effective_budget_seconds)
+    .bind(&now)
+    .bind(idle_timeout_seconds)
+    .bind(&now)
     .bind(&now)
     .bind(&now)
     .execute(&mut *tx)
@@ -607,9 +611,11 @@ pub(crate) fn start_run_for_session_with_attachments<'a>(
         .map_err(|e| db_error("request step approval", e))?;
         let suspended_at = iso_now();
         sqlx::query(
-            "UPDATE runs SET status = 'suspended', updated_at = ? \
-             WHERE run_id = ? AND status = 'dispatching'",
+            "UPDATE runs SET status = 'suspended', phase = 'waiting_approval', \
+             budget_started_at = NULL, last_activity_at = ?, last_activity_kind = 'waiting_approval', \
+             updated_at = ? WHERE run_id = ? AND status = 'dispatching'",
         )
+        .bind(&suspended_at)
         .bind(&suspended_at)
         .bind(&run_id)
         .execute(&state.inner.pool)

@@ -385,16 +385,41 @@ pub(crate) async fn proxy_handler(
     if let Some(key) = upstream_auth {
         builder = builder.bearer_auth(key);
     }
-    let upstream = match builder.send().await {
-        Ok(response) => response,
-        Err(_) => {
+    let model_guard =
+        crate::run_activity::begin_model(&state.inner.pool, &grant.run_id).await;
+    let first_byte_timeout = Duration::from_secs(
+        state.inner.cfg.model_proxy.first_byte_timeout_seconds.max(5) as u64,
+    );
+    let stream_idle_timeout = Duration::from_secs(
+        state.inner.cfg.model_proxy.stream_idle_timeout_seconds.max(5) as u64,
+    );
+    let upstream = match tokio::time::timeout(first_byte_timeout, builder.send()).await {
+        Ok(Ok(response)) => response,
+        Ok(Err(_)) => {
             return proxy_error(
                 StatusCode::BAD_GATEWAY,
                 "MODEL_PROXY_UPSTREAM_ERROR",
                 "转发请求到模型上游失败",
             );
         }
+        Err(_) => {
+            crate::run_activity::touch_model(
+                &state.inner.pool,
+                &grant.run_id,
+                "model_first_byte_timeout",
+            )
+            .await;
+            return proxy_error(
+                StatusCode::GATEWAY_TIMEOUT,
+                "MODEL_FIRST_BYTE_TIMEOUT",
+                format!(
+                    "模型上游 {} 秒内没有返回响应头，已中止请求",
+                    first_byte_timeout.as_secs()
+                ),
+            );
+        }
     };
+    crate::run_activity::touch_model(&state.inner.pool, &grant.run_id, "model_response").await;
     let status = StatusCode::from_u16(upstream.status().as_u16())
         .unwrap_or(StatusCode::BAD_GATEWAY);
     let mut response_builder = Response::builder().status(status);
@@ -405,13 +430,49 @@ pub(crate) async fn proxy_handler(
         }
         response_builder = response_builder.header(name.clone(), value.clone());
     }
-    let stream = futures_util::stream::unfold(upstream, |mut response| async move {
-        match response.chunk().await {
-            Ok(Some(chunk)) => Some((Ok::<Bytes, std::io::Error>(chunk), response)),
-            Ok(None) => None,
-            Err(error) => Some((Err(std::io::Error::other(error)), response)),
-        }
-    });
+    let pool = state.inner.pool.clone();
+    let run_id = grant.run_id.clone();
+    let stream = futures_util::stream::unfold(
+        (
+            Some(upstream),
+            model_guard,
+            pool,
+            run_id,
+            stream_idle_timeout,
+            std::time::Instant::now(),
+        ),
+        |(response, guard, pool, run_id, idle, last_touch)| async move {
+            let Some(mut response) = response else {
+                return None;
+            };
+            match tokio::time::timeout(idle, response.chunk()).await {
+                Ok(Ok(Some(chunk))) => {
+                    let now = std::time::Instant::now();
+                    let should_touch = now.duration_since(last_touch) >= Duration::from_secs(2);
+                    if should_touch {
+                        crate::run_activity::touch_model(&pool, &run_id, "model_chunk").await;
+                    }
+                    let next_touch = if should_touch { now } else { last_touch };
+                    Some((
+                        Ok::<Bytes, std::io::Error>(chunk),
+                        (Some(response), guard, pool, run_id, idle, next_touch),
+                    ))
+                }
+                Ok(Ok(None)) => None,
+                Ok(Err(error)) => Some((
+                    Err(std::io::Error::other(error)),
+                    (None, guard, pool, run_id, idle, last_touch),
+                )),
+                Err(_) => Some((
+                    Err(std::io::Error::new(
+                        std::io::ErrorKind::TimedOut,
+                        "模型上游流式输出空闲超时",
+                    )),
+                    (None, guard, pool, run_id, idle, last_touch),
+                )),
+            }
+        },
+    );
     match response_builder.body(Body::from_stream(stream)) {
         Ok(response) => response,
         Err(_) => proxy_error(

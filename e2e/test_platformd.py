@@ -283,8 +283,9 @@ class StubSidecar:
 
 
 class StubUpstream:
-    def __init__(self) -> None:
+    def __init__(self, delay: float = 0.0) -> None:
         self.requests: list[dict] = []
+        self.delay = delay
         self.lock = threading.Lock()
         state = self
 
@@ -310,6 +311,8 @@ class StubUpstream:
                             "body": parsed,
                         }
                     )
+                if state.delay > 0:
+                    time.sleep(state.delay)
                 payload = json.dumps(
                     {"ok": True, "model": parsed.get("model")}
                 ).encode("utf-8")
@@ -317,7 +320,10 @@ class StubUpstream:
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(payload)))
                 self.end_headers()
-                self.wfile.write(payload)
+                try:
+                    self.wfile.write(payload)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
 
         self.port = free_port()
         self.server = ThreadingHTTPServer(("127.0.0.1", self.port), Handler)
@@ -5389,9 +5395,10 @@ class PlatformdCase(unittest.TestCase):
         )
         run = self.create_run(session["id"], "短预算任务")
         runtime = run["request"]["runtime"]
-        self.assertEqual(runtime["budgetSeconds"], 7)
+        self.assertEqual(runtime["budgetSeconds"], 86400)
+        self.assertEqual(self.run_view(run["run_id"])["budgetSeconds"], 7)
         deadline = datetime.fromisoformat(runtime["deadlineAt"].replace("Z", "+00:00"))
-        self.assertLess(deadline - datetime.now(timezone.utc), timedelta(seconds=15))
+        self.assertGreater(deadline - datetime.now(timezone.utc), timedelta(hours=23))
         self.assertAlmostEqual(runtime["maxCost"], 0.001, places=6)
         self.complete_run(
             run, "预算完成", usage={"cost": 0.002}, prefix="cb-p3-budget"
@@ -9956,6 +9963,304 @@ class PlatformdCase(unittest.TestCase):
         self.assertIsNone(cleaned.get("screenshotPath"))
         # Untouched files in the workspace must remain.
         self.assertTrue((workdir / "shots").is_dir())
+
+    def _update_run_db(self, run_id: str, **columns) -> None:
+        db = sqlite3.connect(self.data_dir / "platform.sqlite", timeout=5)
+        try:
+            assignments = ", ".join(f"{name} = ?" for name in columns)
+            db.execute(
+                f"UPDATE runs SET {assignments} WHERE run_id = ?",
+                [*columns.values(), run_id],
+            )
+            db.commit()
+        finally:
+            db.close()
+
+    def test_run_watchdog_budget_idle_activity_approval_and_extend(self) -> None:
+        now = datetime.now(timezone.utc)
+        now_iso = now.isoformat().replace("+00:00", "Z")
+        old_iso = (now - timedelta(seconds=30)).isoformat().replace("+00:00", "Z")
+
+        session = self.create_session({"title": "看门狗预算"})
+        run = self.create_run(session["id"], "延长预算")
+        self._update_run_db(
+            run["run_id"],
+            budget_seconds=2,
+            budget_active_ms=0,
+            budget_started_at=now_iso,
+            idle_timeout_seconds=300,
+        )
+        time.sleep(1.2)
+        status, extended = self.api(
+            "POST",
+            f"/api/runs/{run['run_id']}/extend",
+            {"seconds": 10},
+        )
+        self.assertEqual(status, 200, extended)
+        self.assertGreaterEqual(extended["run"]["budgetSeconds"], 12)
+        time.sleep(1.4)
+        current = self.run_view(run["run_id"])
+        self.assertEqual(current["status"], "running", current)
+        self.assertEqual(current["phase"], "running")
+        self.complete_run(run, "延长后完成")
+        completed = self.run_view(run["run_id"])
+        self.assertEqual(completed["status"], "completed")
+        self.assertEqual(completed["phase"], "completed")
+
+        session2 = self.create_session({"title": "预算耗尽"})
+        run2 = self.create_run(session2["id"], "预算耗尽测试")
+        self._update_run_db(
+            run2["run_id"],
+            budget_seconds=1,
+            budget_active_ms=0,
+            budget_started_at=now_iso,
+            idle_timeout_seconds=300,
+        )
+        failed_budget = self.wait_run(
+            run2["run_id"], lambda r: r["status"] == "failed", timeout=5
+        )
+        self.assertEqual(failed_budget["error"]["code"], "RUN_BUDGET_EXCEEDED")
+        self.assertEqual(failed_budget["phase"], "failed")
+        self.assertEqual(failed_budget["cancelReason"], "budget_exceeded")
+        self.stub.wait_cancel(run2["run_id"], timeout=3)
+
+        session3 = self.create_session({"title": "空闲超时"})
+        run3 = self.create_run(session3["id"], "空闲超时测试")
+        self._update_run_db(
+            run3["run_id"],
+            budget_seconds=60,
+            budget_active_ms=0,
+            budget_started_at=now_iso,
+            idle_timeout_seconds=1,
+            last_activity_at=old_iso,
+            active_tool_count=0,
+            active_model_count=0,
+        )
+        failed_idle = self.wait_run(
+            run3["run_id"], lambda r: r["status"] == "failed", timeout=5
+        )
+        self.assertEqual(failed_idle["error"]["code"], "ENGINE_IDLE_TIMEOUT")
+        self.assertEqual(failed_idle["cancelReason"], "engine_idle_timeout")
+
+        session4 = self.create_session({"title": "模型活动抑制空闲"})
+        run4 = self.create_run(session4["id"], "模型活动中")
+        self._update_run_db(
+            run4["run_id"],
+            budget_seconds=60,
+            budget_active_ms=0,
+            budget_started_at=now_iso,
+            idle_timeout_seconds=1,
+            last_activity_at=old_iso,
+            active_model_count=1,
+            active_tool_count=0,
+        )
+        time.sleep(1.6)
+        active_view = self.run_view(run4["run_id"])
+        self.assertEqual(active_view["status"], "running", active_view)
+        self._update_run_db(
+            run4["run_id"],
+            active_model_count=0,
+            last_activity_at=old_iso,
+        )
+        failed_after_model = self.wait_run(
+            run4["run_id"], lambda r: r["status"] == "failed", timeout=5
+        )
+        self.assertEqual(failed_after_model["error"]["code"], "ENGINE_IDLE_TIMEOUT")
+
+        session5 = self.create_session({"title": "审批暂停预算"})
+        run5 = self.create_run(session5["id"], "审批等待不消耗预算")
+        self._update_run_db(
+            run5["run_id"],
+            budget_seconds=1,
+            budget_active_ms=0,
+            budget_started_at=now_iso,
+            idle_timeout_seconds=300,
+        )
+        db = sqlite3.connect(self.data_dir / "platform.sqlite", timeout=5)
+        try:
+            db.execute(
+                "INSERT INTO approvals(id, run_id, session_id, bot_id, tool_name, args_json, "
+                "args_hash, callback_id, status, created_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (
+                    "appr_watchdog_pending",
+                    run5["run_id"],
+                    run5["session_id"],
+                    "pi",
+                    "run_command",
+                    json.dumps({"command": "echo pause"}),
+                    "hash-watchdog",
+                    None,
+                    "pending",
+                    now_iso,
+                ),
+            )
+            db.commit()
+        finally:
+            db.close()
+        time.sleep(1.6)
+        paused_view = self.run_view(run5["run_id"])
+        self.assertEqual(paused_view["status"], "running", paused_view)
+        self.assertEqual(paused_view["phase"], "waiting_approval")
+        self.complete_run(run5, "审批等待后完成")
+        finished = self.run_view(run5["run_id"])
+        self.assertEqual(finished["status"], "completed")
+
+    def test_run_activity_model_proxy_and_tool_keep_run_alive(self) -> None:
+        upstream = StubUpstream(delay=3.0)
+        self.addCleanup(upstream.close)
+        status, created = self.api(
+            "POST",
+            "/api/providers",
+            {
+                "name": "Slow Provider",
+                "kind": "openai",
+                "baseUrl": upstream.url,
+                "tokenEnv": "SLOW_PROVIDER_TOKEN",
+                "models": ["slow-model"],
+                "defaultModel": "slow-model",
+            },
+        )
+        self.assertEqual(status, 201, created)
+        provider_id = created["provider"]["id"]
+        status, payload = self.api(
+            "PUT", "/api/secrets/SLOW_PROVIDER_TOKEN", {"value": "slow-secret"}
+        )
+        self.assertEqual(status, 200, payload)
+        settings = self.settings_payload()
+        settings["runtime"]["providerId"] = provider_id
+        settings["runtime"]["modelId"] = None
+        settings["runtime"]["baseUrl"] = None
+        settings["runtime"]["modelTokenEnv"] = None
+        status, payload = self.api("PUT", "/api/settings", settings)
+        self.assertEqual(status, 200, payload)
+
+        now_iso = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        old_iso = (
+            datetime.now(timezone.utc) - timedelta(seconds=30)
+        ).isoformat().replace("+00:00", "Z")
+        session = self.create_session({"title": "模型活动"})
+        run = self.create_run(session["id"], "慢模型请求")
+        self._update_run_db(
+            run["run_id"],
+            budget_seconds=60,
+            budget_active_ms=0,
+            budget_started_at=now_iso,
+            idle_timeout_seconds=1,
+            last_activity_at=old_iso,
+        )
+        runtime = run["request"]["runtime"]
+        result: dict = {}
+
+        def proxy_call() -> None:
+            status_code, body = self.request(
+                "POST",
+                "/model-proxy/chat/completions",
+                {"model": runtime["modelId"], "messages": [{"role": "user", "content": "hi"}]},
+                headers={"Authorization": f"Bearer {runtime['modelToken']}"},
+            )
+            result["status"] = status_code
+            result["body"] = body
+
+        worker = threading.Thread(target=proxy_call, daemon=True)
+        worker.start()
+        time.sleep(1.4)
+        mid = self.run_view(run["run_id"])
+        self.assertEqual(mid["status"], "running", mid)
+        self.assertEqual(mid["phase"], "model", mid)
+        self.assertGreaterEqual(mid["activeModelCount"], 1, mid)
+        worker.join(timeout=8)
+        self.assertEqual(result.get("status"), 200, result)
+        self.complete_run(run, "慢模型完成")
+        self.assertEqual(self.run_view(run["run_id"])["status"], "completed")
+
+        self.set_policy(["get_time", "list_notes", "run_command"], ["run_command"])
+        session2 = self.create_session({"title": "工具执行活动"})
+        run2 = self.create_run(session2["id"], "长命令")
+        self._update_run_db(
+            run2["run_id"],
+            budget_seconds=60,
+            budget_active_ms=0,
+            budget_started_at=now_iso,
+            idle_timeout_seconds=1,
+            last_activity_at=old_iso,
+        )
+        tool_result: dict = {}
+
+        def tool_call() -> None:
+            tool_result["payload"] = self.tool_call(
+                run2,
+                "run_command",
+                {"command": "sleep 2 && printf tool-ok", "timeout_seconds": 6},
+                "cb-long-tool",
+            )
+
+        tool_worker = threading.Thread(target=tool_call, daemon=True)
+        tool_worker.start()
+        time.sleep(1.3)
+        mid_tool = self.run_view(run2["run_id"])
+        self.assertEqual(mid_tool["status"], "running", mid_tool)
+        self.assertEqual(mid_tool["phase"], "tool", mid_tool)
+        self.assertGreaterEqual(mid_tool["activeToolCount"], 1, mid_tool)
+        tool_worker.join(timeout=8)
+        self.assertIn("result", tool_result.get("payload", {}))
+        self.assertTrue(tool_result["payload"]["result"]["ok"], tool_result)
+        self.complete_run(run2, "长命令完成")
+        self.assertEqual(self.run_view(run2["run_id"])["status"], "completed")
+
+    def test_model_proxy_first_byte_timeout(self) -> None:
+        self.stop_platformd()
+        cfg = json.loads(self.config_path.read_text(encoding="utf-8"))
+        cfg["modelProxy"] = {
+            "tokenGraceSeconds": 300,
+            "firstByteTimeoutSeconds": 5,
+            "streamIdleTimeoutSeconds": 5,
+        }
+        self.config_path.write_text(json.dumps(cfg, ensure_ascii=False), encoding="utf-8")
+        self.proc = self.start_platformd()
+
+        upstream = StubUpstream(delay=7.0)
+        self.addCleanup(upstream.close)
+        status, created = self.api(
+            "POST",
+            "/api/providers",
+            {
+                "name": "Timeout Provider",
+                "kind": "openai",
+                "baseUrl": upstream.url,
+                "tokenEnv": "TIMEOUT_PROVIDER_TOKEN",
+                "models": ["timeout-model"],
+                "defaultModel": "timeout-model",
+            },
+        )
+        self.assertEqual(status, 201, created)
+        provider_id = created["provider"]["id"]
+        status, payload = self.api(
+            "PUT", "/api/secrets/TIMEOUT_PROVIDER_TOKEN", {"value": "timeout-secret"}
+        )
+        self.assertEqual(status, 200, payload)
+        settings = self.settings_payload()
+        settings["runtime"]["providerId"] = provider_id
+        settings["runtime"]["modelId"] = None
+        settings["runtime"]["baseUrl"] = None
+        settings["runtime"]["modelTokenEnv"] = None
+        status, payload = self.api("PUT", "/api/settings", settings)
+        self.assertEqual(status, 200, payload)
+        session = self.create_session({"title": "首包超时"})
+        run = self.create_run(session["id"], "慢响应")
+        runtime = run["request"]["runtime"]
+        started = time.monotonic()
+        status, timed_out = self.request(
+            "POST",
+            "/model-proxy/chat/completions",
+            {"model": runtime["modelId"], "messages": [{"role": "user", "content": "hi"}]},
+            headers={"Authorization": f"Bearer {runtime['modelToken']}"},
+        )
+        elapsed = time.monotonic() - started
+        self.assertEqual(status, 504, timed_out)
+        self.assertEqual(timed_out["error"]["code"], "MODEL_FIRST_BYTE_TIMEOUT")
+        self.assertGreaterEqual(elapsed, 4.5)
+        self.complete_run(run, "首包超时后结束")
 
 
 if __name__ == "__main__":

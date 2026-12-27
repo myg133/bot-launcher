@@ -49,6 +49,7 @@ pub enum Command {
     DeleteSession { id: String },
     Send(String),
     Cancel,
+    ExtendRun { run_id: String, seconds: u32 },
     SaveSettings(Value),
     SetPetEnabled(bool),
     CreateProvider {
@@ -487,6 +488,21 @@ impl Worker {
                         }
                     }
                     Err(err) => self.action_error(events, err),
+                }
+            }
+            Command::ExtendRun { run_id, seconds } => {
+                let path = format!("/api/runs/{run_id}/extend");
+                match http::request(
+                    &self.base,
+                    "POST",
+                    &path,
+                    Some(&json!({"seconds": seconds})),
+                ) {
+                    Ok(_) => self.refresh(false),
+                    Err(err) => {
+                        self.action_error(events, err.display());
+                        self.refresh(false);
+                    }
                 }
             }
             Command::Cancel => {

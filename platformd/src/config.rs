@@ -38,6 +38,10 @@ fn default_lease() -> u32 {
     30
 }
 
+fn default_idle_timeout() -> u32 {
+    300
+}
+
 fn default_hotkey() -> String {
     "$mod+Shift+space".to_string()
 }
@@ -75,11 +79,23 @@ fn default_model_proxy_grace() -> u32 {
     300
 }
 
+fn default_model_first_byte_timeout() -> u32 {
+    120
+}
+
+fn default_model_stream_idle_timeout() -> u32 {
+    120
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelProxyConfig {
     #[serde(default = "default_model_proxy_grace")]
     pub token_grace_seconds: u32,
+    #[serde(default = "default_model_first_byte_timeout")]
+    pub first_byte_timeout_seconds: u32,
+    #[serde(default = "default_model_stream_idle_timeout")]
+    pub stream_idle_timeout_seconds: u32,
     #[serde(default)]
     pub advertise_url: Option<String>,
 }
@@ -88,6 +104,8 @@ impl Default for ModelProxyConfig {
     fn default() -> Self {
         Self {
             token_grace_seconds: default_model_proxy_grace(),
+            first_byte_timeout_seconds: default_model_first_byte_timeout(),
+            stream_idle_timeout_seconds: default_model_stream_idle_timeout(),
             advertise_url: None,
         }
     }
@@ -130,6 +148,8 @@ pub struct RuntimeSettings {
     pub heartbeat_interval_seconds: u32,
     #[serde(default = "default_lease")]
     pub lease_seconds: u32,
+    #[serde(default = "default_idle_timeout")]
+    pub idle_timeout_seconds: u32,
     /// Optional provider id from the provider catalog.
     #[serde(default)]
     pub provider_id: Option<String>,
@@ -153,6 +173,7 @@ impl Default for RuntimeSettings {
             budget_seconds: default_budget(),
             heartbeat_interval_seconds: default_heartbeat(),
             lease_seconds: default_lease(),
+            idle_timeout_seconds: default_idle_timeout(),
             provider_id: None,
             max_cost_micros: None,
             input_price_micros_per_1k: 0,
@@ -383,6 +404,9 @@ impl MutableSettings {
         if self.runtime.lease_seconds > 3600 {
             return Err("runtime.leaseSeconds 不能超过 3600".into());
         }
+        if self.runtime.idle_timeout_seconds < 15 || self.runtime.idle_timeout_seconds > 3600 {
+            return Err("runtime.idleTimeoutSeconds 需在 15–3600 之间".into());
+        }
         if self.ui.width < 360
             || self.ui.width > 2400
             || self.ui.height < 240
@@ -482,6 +506,7 @@ pub(crate) struct RuntimeSettingsPatch {
     pub budget_seconds: Option<u32>,
     pub heartbeat_interval_seconds: Option<u32>,
     pub lease_seconds: Option<u32>,
+    pub idle_timeout_seconds: Option<u32>,
     #[serde(default, deserialize_with = "double_option")]
     pub provider_id: Option<Option<String>>,
     #[serde(default, deserialize_with = "double_option")]
@@ -499,6 +524,7 @@ impl RuntimeSettingsPatch {
             && self.budget_seconds.is_none()
             && self.heartbeat_interval_seconds.is_none()
             && self.lease_seconds.is_none()
+            && self.idle_timeout_seconds.is_none()
             && self.provider_id.is_none()
             && self.max_cost_micros.is_none()
             && self.input_price_micros_per_1k.is_none()
@@ -661,6 +687,9 @@ impl SettingsPatch {
             }
             if let Some(value) = patch.lease_seconds {
                 current.runtime.lease_seconds = value;
+            }
+            if let Some(value) = patch.idle_timeout_seconds {
+                current.runtime.idle_timeout_seconds = value;
             }
             if let Some(value) = &patch.provider_id {
                 current.runtime.provider_id = value.clone();
@@ -961,6 +990,16 @@ impl ConfigFile {
         }
         if cfg.model_proxy.token_grace_seconds > 3600 {
             return Err("modelProxy.tokenGraceSeconds 不能超过 3600".into());
+        }
+        if cfg.model_proxy.first_byte_timeout_seconds < 5
+            || cfg.model_proxy.first_byte_timeout_seconds > 3600
+        {
+            return Err("modelProxy.firstByteTimeoutSeconds 需在 5–3600 之间".into());
+        }
+        if cfg.model_proxy.stream_idle_timeout_seconds < 5
+            || cfg.model_proxy.stream_idle_timeout_seconds > 3600
+        {
+            return Err("modelProxy.streamIdleTimeoutSeconds 需在 5–3600 之间".into());
         }
         if let Some(url) = cfg
             .model_proxy
