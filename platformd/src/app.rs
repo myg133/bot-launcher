@@ -96,6 +96,7 @@ pub(super) async fn run() -> Result<(), String> {
             vision_models,
         }),
     };
+    crate::engines::sync_sidecar_timeout_limit(&state, 86_400).await;
     reconcile_active_runs(&state).await;
     let retention = cua::screenshot_retention_secs();
     match cua::cleanup_screenshots(&state.inner.pool, retention).await {

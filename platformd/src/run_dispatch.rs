@@ -333,6 +333,7 @@ async fn thinking_tailer(state: AppState, run_id: String, attempt_id: String) {
 }
 
 pub(crate) async fn dispatch_to_sidecar(state: AppState, run_id: String, request: RunRequest) {
+    crate::engines::sync_sidecar_timeout_limit(&state, 86_400).await;
     let url = format!(
         "{}/v1/runs",
         state.inner.cfg.sidecar.url.trim_end_matches('/')

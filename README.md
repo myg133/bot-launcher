@@ -133,7 +133,7 @@ flowchart LR
                  "auditDays": 90, "runEventsDays": 30,
                  "backgroundTasksDays": 30 },
   "defaults": {
-    "runtime": { "engine": "pi", "budgetSeconds": 180,
+    "runtime": { "engine": "pi", "budgetSeconds": 1800,
                  "heartbeatIntervalSeconds": 5, "leaseSeconds": 30,
                  "providerId": null, "maxCostMicros": null,
                  "inputPriceMicrosPer1k": 0, "outputPriceMicrosPer1k": 0 },

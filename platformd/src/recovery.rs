@@ -683,6 +683,7 @@ pub(super) fn spawn_sidecar_supervisor(state: AppState) {
                         return;
                     }
                     *state.inner.sidecar_child.lock().await = Some(child);
+                    crate::engines::sync_sidecar_timeout_limit(&state, 86_400).await;
                     eprintln!("sidecar 已重启");
                 }
                 Ok(None) => return,

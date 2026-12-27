@@ -45,7 +45,7 @@ impl Launcher {
         let model_id_input = cx.new(|cx| TextInput::new("模型 ID（可选）", "", window, cx));
         let base_url_input = cx.new(|cx| TextInput::new("Base URL（可选）", "", window, cx));
         let token_env_input = cx.new(|cx| TextInput::new("Token 环境变量名（可选）", "", window, cx));
-        let budget_input = cx.new(|cx| TextInput::new("180", "", window, cx));
+        let budget_input = cx.new(|cx| TextInput::new("1800", "", window, cx));
         let heartbeat_input = cx.new(|cx| TextInput::new("5", "", window, cx));
         let lease_input = cx.new(|cx| TextInput::new("30", "", window, cx));
         let hotkey_input = cx.new(|cx| TextInput::new("$mod+Shift+p", "", window, cx));

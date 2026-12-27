@@ -27,7 +27,7 @@ fn default_ui_scale() -> f32 {
 }
 
 fn default_budget() -> u32 {
-    180
+    1800
 }
 
 fn default_heartbeat() -> u32 {

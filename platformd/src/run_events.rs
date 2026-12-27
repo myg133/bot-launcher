@@ -40,6 +40,11 @@ fn normalize_engine_error(mut error: Error) -> Error {
         error.details = None;
         error.retryable = Some(false);
     }
+    if error.code == "TIMEOUT" && error.message.contains("引擎长时间无输出") {
+        error.message = "运行超时：已达到「单次运行超时」上限，任务被终止。可在「设置 → 运行」调大超时，或把长任务拆分/改用后台任务。".into();
+        error.details = None;
+        error.retryable = Some(true);
+    }
     error
 }
 
@@ -622,5 +627,20 @@ mod tests {
         assert!(normalized.message.contains("TOKENPLAN_1"));
         assert!(normalized.message.contains("更新 API Key"));
         assert!(!normalized.message.contains("MCP:"));
+    }
+
+    #[test]
+    fn normalizes_engine_no_output_timeout_as_budget_timeout() {
+        let error = Error {
+            code: "TIMEOUT".into(),
+            message: "引擎长时间无输出，已终止".into(),
+            details: None,
+            retryable: Some(true),
+        };
+        let normalized = normalize_engine_error(error);
+        assert_eq!(normalized.code, "TIMEOUT");
+        assert!(normalized.message.contains("单次运行超时"));
+        assert!(!normalized.message.contains("长时间无输出"));
+        assert_eq!(normalized.retryable, Some(true));
     }
 }

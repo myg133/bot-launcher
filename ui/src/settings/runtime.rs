@@ -81,31 +81,31 @@ impl Launcher {
                         dp(170.),
                     ))
                     .child(action_button(
-                        "budget-60",
-                        "60 秒",
-                        ButtonKind::Ghost,
-                        cx.listener(|this, _, _, cx| {
-                            TextInput::set_value(&this.budget_input, "60", cx);
-                            this.settings_notice = None;
-                            cx.notify();
-                        }),
-                    ))
-                    .child(action_button(
-                        "budget-180",
-                        "180 秒",
-                        ButtonKind::Ghost,
-                        cx.listener(|this, _, _, cx| {
-                            TextInput::set_value(&this.budget_input, "180", cx);
-                            this.settings_notice = None;
-                            cx.notify();
-                        }),
-                    ))
-                    .child(action_button(
                         "budget-300",
                         "300 秒",
                         ButtonKind::Ghost,
                         cx.listener(|this, _, _, cx| {
                             TextInput::set_value(&this.budget_input, "300", cx);
+                            this.settings_notice = None;
+                            cx.notify();
+                        }),
+                    ))
+                    .child(action_button(
+                        "budget-900",
+                        "15 分钟",
+                        ButtonKind::Ghost,
+                        cx.listener(|this, _, _, cx| {
+                            TextInput::set_value(&this.budget_input, "900", cx);
+                            this.settings_notice = None;
+                            cx.notify();
+                        }),
+                    ))
+                    .child(action_button(
+                        "budget-1800",
+                        "30 分钟",
+                        ButtonKind::Ghost,
+                        cx.listener(|this, _, _, cx| {
+                            TextInput::set_value(&this.budget_input, "1800", cx);
                             this.settings_notice = None;
                             cx.notify();
                         }),

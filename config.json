@@ -26,7 +26,7 @@
       "baseUrl": null,
       "modelTokenEnv": null,
       "providerId": null,
-      "budgetSeconds": 180,
+      "budgetSeconds": 1800,
       "heartbeatIntervalSeconds": 5,
       "leaseSeconds": 30,
       "maxCostMicros": null,

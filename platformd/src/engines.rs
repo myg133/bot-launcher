@@ -7,11 +7,12 @@ use std::time::Duration;
 use crate::errors::AppError;
 use crate::state::AppState;
 
-async fn sidecar_request(
+async fn sidecar_request_json(
     state: &AppState,
     method: reqwest::Method,
     path: &str,
     timeout: Duration,
+    body: Option<Value>,
 ) -> Result<Value, AppError> {
     let url = format!(
         "{}{}",
@@ -19,6 +20,9 @@ async fn sidecar_request(
         path
     );
     let mut request = state.inner.http.request(method, &url).timeout(timeout);
+    if let Some(body) = body {
+        request = request.json(&body);
+    }
     if let Some(token) = state
         .inner
         .cfg
@@ -61,6 +65,30 @@ async fn sidecar_request(
             format!("解析 sidecar 响应失败: {error}"),
         )
     })
+}
+
+async fn sidecar_request(
+    state: &AppState,
+    method: reqwest::Method,
+    path: &str,
+    timeout: Duration,
+) -> Result<Value, AppError> {
+    sidecar_request_json(state, method, path, timeout, None).await
+}
+
+pub(crate) async fn sync_sidecar_timeout_limit(state: &AppState, timeout_seconds: u32) {
+    let timeout_seconds = timeout_seconds.clamp(5, 86_400);
+    if let Err(error) = sidecar_request_json(
+        state,
+        reqwest::Method::PUT,
+        "/v1/admin/limits",
+        Duration::from_secs(5),
+        Some(json!({ "timeoutSeconds": timeout_seconds })),
+    )
+    .await
+    {
+        eprintln!("同步 sidecar 运行超时上限失败: {}", error.message);
+    }
 }
 
 fn version_failed(version: &str) -> bool {
