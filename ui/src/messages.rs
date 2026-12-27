@@ -87,6 +87,9 @@ impl Launcher {
             .w_full()
             .overflow_y_scroll()
             .track_scroll(&self.messages_scroll)
+            .on_scroll(cx.listener(|this, _: &ScrollEvent, _window, _cx| {
+                this.sync_messages_auto_scroll();
+            }))
             .child(list)
     }
 

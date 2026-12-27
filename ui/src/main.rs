@@ -31,8 +31,8 @@ mod workspace;
 use gpui::{
     actions, anchored, canvas, deferred, div, point, prelude::*, px, rgb, relative, size, Bounds,
     ClickEvent, Context, CursorStyle, Div, ElementId, Entity, FocusHandle, KeyBinding,
-    MouseButton, MouseDownEvent, PathBuilder, Render, ResizeEdge, SharedString, Stateful,
-    TitlebarOptions, Window, WindowBounds, WindowDecorations, WindowOptions,
+    MouseButton, MouseDownEvent, PathBuilder, Render, ResizeEdge, ScrollEvent, SharedString,
+    Stateful, TitlebarOptions, Window, WindowBounds, WindowDecorations, WindowOptions,
 };
 use gpui_platform::application;
 use input::TextInput;
@@ -105,6 +105,7 @@ struct Launcher {
     pending_minimize: bool,
     pending_activate: bool,
     quick_scroll: gpui::ScrollHandle,
+    quick_auto_scroll: bool,
     _activation_subscription: gpui::Subscription,
     show_settings: bool,
     show_tasks: bool,
@@ -128,6 +129,7 @@ struct Launcher {
     thinking_expanded: HashMap<String, bool>,
     tool_expanded: HashSet<String>,
     messages_scroll: gpui::ScrollHandle,
+    messages_auto_scroll: bool,
     scroll_key: String,
     pending_resize: Option<(f32, f32)>,
     pending_scale: Option<f32>,
@@ -606,6 +608,14 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn auto_scroll_follow_requires_bottom_near_edge() {
+        assert!(crate::app::scroll_is_at_bottom(0.0, 0.0));
+        assert!(!crate::app::scroll_is_at_bottom(-200.0, 1000.0));
+        assert!(crate::app::scroll_is_at_bottom(-995.0, 1000.0));
+        assert!(crate::app::scroll_is_at_bottom(-1200.0, 1000.0));
+    }
 
     #[test]
     fn toggle_control_maps_to_initial_window_args() {

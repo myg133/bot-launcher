@@ -11,7 +11,10 @@ impl Launcher {
             .min_h(px(0.))
             .w_full()
             .overflow_y_scroll()
-            .track_scroll(&self.quick_scroll);
+            .track_scroll(&self.quick_scroll)
+            .on_scroll(cx.listener(|this, _: &ScrollEvent, _window, _cx| {
+                this.sync_quick_auto_scroll();
+            }));
         if !online {
             let reason = self
                 .snapshot

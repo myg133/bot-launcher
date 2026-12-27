@@ -148,6 +148,7 @@ impl Launcher {
             pending_minimize: resident,
             pending_activate: false,
             quick_scroll: gpui::ScrollHandle::new(),
+            quick_auto_scroll: true,
             _activation_subscription: activation_subscription,
             show_settings: initial.show_settings,
             show_tasks: false,
@@ -171,6 +172,7 @@ impl Launcher {
             thinking_expanded: HashMap::new(),
             tool_expanded: HashSet::new(),
             messages_scroll: gpui::ScrollHandle::new(),
+            messages_auto_scroll: true,
             scroll_key: String::new(),
             pending_resize: None,
             pending_scale: None,
@@ -585,13 +587,15 @@ impl Launcher {
             self.renaming = false;
             self.rename_id = None;
             self.session_menu = None;
+            self.messages_auto_scroll = true;
+            self.quick_auto_scroll = true;
         }
         let scroll_key = snapshot
             .detail
             .as_ref()
             .map(|detail| {
                 format!(
-                    "{}:{}:{}:{}",
+                    "{}:{}:{}:{}:{}:{}",
                     detail.id,
                     detail.messages.len(),
                     detail
@@ -603,7 +607,17 @@ impl Launcher {
                         .latest_run
                         .as_ref()
                         .map(|run| run.thinking_text.len())
-                        .unwrap_or(0)
+                        .unwrap_or(0),
+                    detail
+                        .latest_run
+                        .as_ref()
+                        .map(|run| run.events.len())
+                        .unwrap_or(0),
+                    detail
+                        .latest_run
+                        .as_ref()
+                        .map(|run| run.status.as_str())
+                        .unwrap_or("")
                 )
             })
             .unwrap_or_default();
@@ -618,13 +632,16 @@ impl Launcher {
         if self.workspace_editor_open {
             self.sync_workspace_inputs(cx);
         }
-        if should_scroll {
+        if should_scroll && self.messages_auto_scroll {
             self.messages_scroll.scroll_to_bottom();
         }
         if self.quick_mode {
             if attention && attention_changed {
                 self.quick_scroll.scroll_to_top_of_item(0);
-            } else if !attention && (should_scroll || attention_changed) {
+            } else if !attention
+                && (should_scroll || attention_changed)
+                && self.quick_auto_scroll
+            {
                 self.quick_scroll.scroll_to_bottom();
             }
         }
@@ -909,6 +926,20 @@ impl Launcher {
         );
     }
 
+    pub(crate) fn sync_messages_auto_scroll(&mut self) {
+        self.messages_auto_scroll = scroll_is_at_bottom(
+            self.messages_scroll.offset().y.as_f32(),
+            self.messages_scroll.max_offset().y.as_f32(),
+        );
+    }
+
+    pub(crate) fn sync_quick_auto_scroll(&mut self) {
+        self.quick_auto_scroll = scroll_is_at_bottom(
+            self.quick_scroll.offset().y.as_f32(),
+            self.quick_scroll.max_offset().y.as_f32(),
+        );
+    }
+
     pub(crate) fn switch_to_quick(&mut self, cx: &mut Context<Self>) {
         let was_quick = self.quick_mode;
         if !was_quick {
@@ -931,6 +962,7 @@ impl Launcher {
         self.pending_focus_input = true;
         self.configure_message_input(true, cx);
         self.begin_quick_activation_grace(cx);
+        self.quick_auto_scroll = true;
         if quick_attention(&self.snapshot).0 {
             self.quick_scroll.scroll_to_top_of_item(0);
         } else {
@@ -957,6 +989,7 @@ impl Launcher {
             self.pending_window_placement = Some(WindowMode::Full);
         }
         self.pending_focus_input = true;
+        self.messages_auto_scroll = true;
         self.configure_message_input(false, cx);
     }
 
@@ -1023,6 +1056,15 @@ impl Launcher {
             body,
         });
     }
+}
+
+pub(crate) fn scroll_is_at_bottom(offset_y: f32, max_y: f32) -> bool {
+    let max = max_y.max(0.0);
+    if max <= 0.5 {
+        return true;
+    }
+    let current = (-offset_y).max(0.0);
+    max - current <= 8.0
 }
 
 fn quick_attention(snapshot: &Snapshot) -> (bool, String) {

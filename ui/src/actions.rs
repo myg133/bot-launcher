@@ -76,6 +76,8 @@ impl Launcher {
             return;
         }
         self.action_error = None;
+        self.messages_auto_scroll = true;
+        self.quick_auto_scroll = true;
         self.pending_send = Some(text.clone());
         TextInput::clear(&self.msg_input, cx);
         let _ = self.cmd_tx.send(Command::Send(text));
@@ -106,6 +108,8 @@ impl Launcher {
             return;
         }
         self.action_error = None;
+        self.messages_auto_scroll = true;
+        self.quick_auto_scroll = true;
         self.pending_send = Some(text.clone());
         let _ = self.cmd_tx.send(Command::Send(text));
         cx.notify();
