@@ -90,6 +90,25 @@ pub(crate) fn split_model_list(input: &str) -> Vec<String> {
     models
 }
 
+pub(crate) fn default_provider_secret_name(name: &str) -> String {
+    let mut out = String::from("PROVIDER_");
+    for ch in name.chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_uppercase());
+        } else {
+            out.push('_');
+        }
+    }
+    let mut result = out.trim_matches('_').to_string();
+    if result == "PROVIDER" {
+        result = "PROVIDER_API_KEY".to_string();
+    }
+    if result.len() > 128 {
+        result.truncate(128);
+    }
+    result
+}
+
 pub(crate) fn valid_secret_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 128

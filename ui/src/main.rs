@@ -1189,6 +1189,8 @@ mod tests {
         assert_eq!(parse_price("输入价格", "1500".into()), Ok(1500));
         assert!(parse_price("输入价格", "-1".into()).is_err());
         assert!(parse_price("输入价格", "abc".into()).is_err());
+        assert_eq!(default_provider_secret_name("TokenPlan 1"), "PROVIDER_TOKENPLAN_1");
+        assert_eq!(default_provider_secret_name("  "), "PROVIDER_API_KEY");
         assert!(valid_secret_name("DEEPSEEK_API_KEY"));
         assert!(valid_secret_name("openai.key-1"));
         assert!(!valid_secret_name(""));

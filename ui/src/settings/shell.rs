@@ -33,9 +33,14 @@ impl Launcher {
             body = body.child(banner(notice, SUCCESS));
         }
 
+        body = body.child(
+            div()
+                .text_xs()
+                .text_color(rgb(MUTED))
+                .whitespace_normal()
+                .child("模型、Provider 与 API Key 统一在「功能中心 → Agent」管理；模型切换也可在对话顶部完成。本页只保留运行引擎、安全、界面、视觉与高级运行参数。"),
+        );
         body = body.child(self.render_settings_runtime(cx));
-        body = body.child(self.render_settings_vision(cx));
-        body = body.child(self.render_settings_sandbox(cx));
 
         let total_available = self
             .snapshot
@@ -44,8 +49,10 @@ impl Launcher {
             .map(|payload| payload.tools.len())
             .unwrap_or(0);
         body = body.child(self.render_security_presets(total_available, cx));
+        body = body.child(self.render_settings_sandbox(cx));
         body = body.child(self.render_settings_policy(cx));
         body = body.child(self.render_settings_ui(cx));
+        body = body.child(self.render_settings_vision(cx));
         body = body.child(self.render_settings_advanced(cx));
 
         body = body.child(

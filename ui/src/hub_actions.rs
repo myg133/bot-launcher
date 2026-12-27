@@ -124,17 +124,14 @@ impl Launcher {
         let models = split_model_list(&TextInput::value(&self.hub_content_input, cx));
         let default_model =
             TextInput::value(&self.provider_default_model_input, cx).trim().to_string();
-        let token_env = TextInput::value(&self.provider_token_env_input, cx).trim().to_string();
+        let mut token_env = TextInput::value(&self.provider_token_env_input, cx).trim().to_string();
         let api_key = TextInput::value(&self.provider_api_key_input, cx).trim().to_string();
         if !api_key.is_empty() && token_env.is_empty() {
-            self.hub_error = Some("填写 API Key 时需同时填写 Token 环境变量名".into());
-            self.hub_notice = None;
-            cx.notify();
-            return;
+            token_env = default_provider_secret_name(&name);
         }
         if !token_env.is_empty() && !valid_secret_name(&token_env) {
             self.hub_error =
-                Some("Token 环境变量名只能包含字母、数字、_、-、.，且长度不超过 128".into());
+                Some("密钥名称只能包含字母、数字、_、-、.，且长度不超过 128".into());
             self.hub_notice = None;
             cx.notify();
             return;

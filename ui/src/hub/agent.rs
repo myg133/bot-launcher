@@ -352,7 +352,7 @@ impl Launcher {
                 meta_parts.push(format!("Base URL: {base_url}"));
             }
             if !token_env.is_empty() {
-                meta_parts.push(format!("Token 环境变量: {token_env}"));
+                meta_parts.push(format!("密钥名称: {token_env}"));
             }
             if !provider_default_model.is_empty() {
                 meta_parts.push(format!("默认模型: {provider_default_model}"));
@@ -454,7 +454,7 @@ impl Launcher {
                 div()
                     .text_xs()
                     .text_color(rgb(MUTED))
-                    .child("暂无密钥；创建 Provider 时填写 API Key 会自动写入这里，或在上方 Provider 中点击「更新 API Key」。"),
+                    .child("暂无密钥；在 Provider 卡片中点击「更新 API Key」即可加密保存到本地密钥库。"),
             );
         }
         for secret in secret_entries {

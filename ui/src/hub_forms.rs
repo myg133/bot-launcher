@@ -95,7 +95,7 @@ impl Launcher {
                     div()
                         .text_xs()
                         .text_color(rgb(MUTED))
-                        .child("快速预设（填充类型 / Base URL / Token 环境变量名，可再修改）"),
+                        .child("快速预设（填充类型 / Base URL / 密钥名称，可再修改）"),
                 )
                 .child(preset_chips)
                 .child(
@@ -117,7 +117,7 @@ impl Launcher {
                         .w_full()
                         .child(field("Base URL（可选）", self.hub_extra_input.clone(), dp(214.)))
                         .child(field(
-                            "Token 环境变量名（如 TOKENPLAN_A，不要填密钥）",
+                            "密钥名称（可选，留空自动生成；不是密钥本身）",
                             self.provider_token_env_input.clone(),
                             dp(214.),
                         )),
@@ -159,7 +159,7 @@ impl Launcher {
                         )),
                 )
                 .child(field_stretch(
-                    "API Key（可选，加密保存到本地密钥库；填写时需同时填写 Token 环境变量名）",
+                    "API Key（可选，加密保存到本地密钥库；留空则沿用已有密钥）",
                     self.provider_api_key_input.clone(),
                 ))
                 .child(
