@@ -31,7 +31,9 @@
         "@{{attachmentPath}}"
       ],
       "model_env": {
-        "model": "PIBOT_MODEL_ID"
+        "model": "PIBOT_MODEL_ID",
+        "base_url": "PIBOT_BASE_URL",
+        "token": "PIBOT_MODEL_TOKEN"
       },
       "model_source": "platform"
     }

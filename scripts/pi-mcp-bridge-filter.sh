@@ -158,8 +158,21 @@ for arg in "${args[@]}"; do
 done
 args=("${filtered[@]}")
 
+dynamic_upstream=0
+if [ -n "${PIBOT_BASE_URL:-}" ] || [ -n "${PIBOT_MODEL_TOKEN:-}" ]; then
+  if [ -z "${PIBOT_BASE_URL:-}" ] || [ -z "${PIBOT_MODEL_TOKEN:-}" ] || [ -z "${PIBOT_MODEL_ID:-}" ]; then
+    echo "上游配置不完整：Base URL、模型 ID、API Key（Token 环境变量/密钥）都必填" >&2
+    exit 2
+  fi
+  dynamic_upstream=1
+fi
+
 if [ -n "${PIBOT_MODEL_ID:-}" ]; then
-  args=(--model "$PIBOT_MODEL_ID" "${args[@]}")
+  if [ "$dynamic_upstream" = 1 ]; then
+    args=(--provider pibot-upstream --model "$PIBOT_MODEL_ID" "${args[@]}")
+  else
+    args=(--model "$PIBOT_MODEL_ID" "${args[@]}")
+  fi
 fi
 
 raw_run_dir=""
@@ -186,11 +199,42 @@ mkdir -p "$iso_dir"
 # Keep provider credentials available without copying secrets: symlink the
 # user's auth/models files, copy only non-secret model catalog cache, and create
 # a minimal settings.json without packages/extensions/system prompt overrides.
-for file in auth.json models.json; do
-  if [ -f "$src_agent/$file" ]; then
-    ln -s "$src_agent/$file" "$iso_dir/$file"
+if [ -f "$src_agent/auth.json" ]; then
+  ln -s "$src_agent/auth.json" "$iso_dir/auth.json"
+fi
+write_upstream_models() {
+  local source="$1"
+  local output="$2"
+  local filter='
+    (if (.providers? | type) == "object" then . else {providers:{}} end)
+    | .providers[$pid] = {
+        name: "PiBot Upstream",
+        baseUrl: $base,
+        api: "openai-completions",
+        apiKey: "$PIBOT_MODEL_TOKEN",
+        models: [{
+          id: $model,
+          name: $model,
+          api: "openai-completions"
+        }]
+      }
+  '
+  if [ -n "$source" ] && [ -f "$source" ]; then
+    jq --arg base "$PIBOT_BASE_URL" --arg model "$PIBOT_MODEL_ID" --arg pid "pibot-upstream" "$filter" "$source" > "$output"
+  else
+    jq -n --arg base "$PIBOT_BASE_URL" --arg model "$PIBOT_MODEL_ID" --arg pid "pibot-upstream" "$filter" > "$output"
   fi
-done
+}
+
+if [ "$dynamic_upstream" = 1 ]; then
+  if ! write_upstream_models "$src_agent/models.json" "$iso_dir/models.json"; then
+    echo "生成临时 pi models.json 失败" >&2
+    exit 2
+  fi
+  chmod 600 "$iso_dir/models.json"
+elif [ -f "$src_agent/models.json" ]; then
+  ln -s "$src_agent/models.json" "$iso_dir/models.json"
+fi
 if [ -f "$src_agent/models-store.json" ]; then
   cp "$src_agent/models-store.json" "$iso_dir/models-store.json" 2>/dev/null || true
 fi

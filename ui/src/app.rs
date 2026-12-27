@@ -348,6 +348,9 @@ impl Launcher {
                         self.hub_notice = None;
                         self.hub_error = Some(error.clone());
                     }
+                    if self.quick_mode {
+                        self.action_error = Some(error.clone());
+                    }
                     self.settings_notice = None;
                     self.settings_error = Some(error);
                 }

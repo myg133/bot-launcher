@@ -81,6 +81,36 @@ impl Launcher {
         let _ = self.cmd_tx.send(Command::Send(text));
     }
 
+    pub(crate) fn on_retry_message(&mut self, text: String, cx: &mut Context<Self>) {
+        let active = self
+            .snapshot
+            .detail
+            .as_ref()
+            .and_then(|detail| detail.latest_run.as_ref())
+            .map(model::run_is_active)
+            .unwrap_or(false);
+        if active {
+            self.action_error = Some("当前会话仍在运行，请等待完成或先取消".into());
+            cx.notify();
+            return;
+        }
+        let text = text.trim().to_string();
+        if text.is_empty() {
+            self.action_error = Some("消息不能为空".into());
+            cx.notify();
+            return;
+        }
+        if text.chars().count() > 32_000 {
+            self.action_error = Some("单条消息不能超过 32000 个字符".into());
+            cx.notify();
+            return;
+        }
+        self.action_error = None;
+        self.pending_send = Some(text.clone());
+        let _ = self.cmd_tx.send(Command::Send(text));
+        cx.notify();
+    }
+
     pub(crate) fn submit_rename(&mut self, cx: &mut Context<Self>) {
         let Some(id) = self.rename_id.clone() else {
             self.renaming = false;
@@ -162,12 +192,21 @@ impl Launcher {
         }
         let mut auto_approve_tools = self.auto_approve_tools.clone();
         auto_approve_tools.retain(|name| self.allowed_tools.contains(name));
+        let provider_id = self
+            .snapshot
+            .settings
+            .as_ref()
+            .and_then(|payload| payload.settings.get("runtime"))
+            .and_then(|runtime| runtime.get("providerId"))
+            .and_then(Value::as_str)
+            .map(str::to_string);
         Ok(Settings {
             runtime: model::RuntimeSettings {
                 engine,
                 model_id: optional(&self.model_id_input),
                 base_url: optional(&self.base_url_input),
                 model_token_env: optional(&self.token_env_input),
+                provider_id,
                 budget_seconds,
                 heartbeat_interval_seconds,
                 lease_seconds,

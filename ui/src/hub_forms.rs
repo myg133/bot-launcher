@@ -117,7 +117,7 @@ impl Launcher {
                         .w_full()
                         .child(field("Base URL（可选）", self.hub_extra_input.clone(), dp(214.)))
                         .child(field(
-                            "Token 环境变量名（可选）",
+                            "Token 环境变量名（如 TOKENPLAN_A，不要填密钥）",
                             self.provider_token_env_input.clone(),
                             dp(214.),
                         )),

@@ -85,7 +85,11 @@ impl Launcher {
         if let Some(bar) = self.render_computer_control_bar(cx) {
             view = view.child(bar);
         }
-        view.child(self.render_messages(cx))
-            .child(self.render_composer(cx))
+        let switcher = self.render_provider_switcher(cx);
+        view = view.child(self.render_messages(cx));
+        if let Some(switcher) = switcher {
+            view = view.child(switcher);
+        }
+        view.child(self.render_composer(cx))
     }
 }

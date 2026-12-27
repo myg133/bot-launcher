@@ -318,6 +318,38 @@ impl MutableSettings {
         if self.runtime.engine.trim().is_empty() {
             return Err("runtime.engine 不能为空".into());
         }
+        if let Some(name) = self
+            .runtime
+            .model_token_env
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            let mut chars = name.chars();
+            let starts_ok = chars
+                .next()
+                .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_');
+            if !starts_ok
+                || name.len() > 128
+                || !chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+            {
+                return Err(
+                    "runtime.modelTokenEnv 必须是环境变量名（如 TOKENPLAN_A），不能填写真实密钥"
+                        .into(),
+                );
+            }
+        }
+        if let Some(url) = self
+            .runtime
+            .base_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            if !(url.starts_with("http://") || url.starts_with("https://")) {
+                return Err("runtime.baseUrl 必须以 http:// 或 https:// 开头".into());
+            }
+        }
         if self.runtime.budget_seconds < 5 || self.runtime.budget_seconds > 86_400 {
             return Err("runtime.budgetSeconds 需在 5–86400 之间".into());
         }

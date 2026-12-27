@@ -127,6 +127,21 @@ impl Launcher {
             } else {
                 0
             };
+            let latest_failed_run = detail
+                .latest_run
+                .as_ref()
+                .filter(|run| run.status == "failed" && !model::run_is_active(run))
+                .map(|run| run.run_id.clone());
+            let mut user_text_by_run: HashMap<String, String> = HashMap::new();
+            for message in &detail.messages {
+                if message.role == "user" {
+                    if let Some(run_id) = message.run_id.as_ref() {
+                        user_text_by_run
+                            .entry(run_id.clone())
+                            .or_insert_with(|| message.text.clone());
+                    }
+                }
+            }
             for message in &detail.messages[start..] {
                 let hidden_raw_structured = detail.latest_run.as_ref().is_some_and(|run| {
                     message.role == "assistant"
@@ -186,6 +201,17 @@ impl Launcher {
                 let is_user = message.role == "user";
                 let is_warning = !is_user && message.text.starts_with("⚠️");
                 let is_muted = message.text == "（已取消）" || message.text == "（已完成）";
+                let retry_text = if is_warning
+                    && latest_failed_run.as_deref() == message.run_id.as_deref()
+                {
+                    message
+                        .run_id
+                        .as_deref()
+                        .and_then(|run_id| user_text_by_run.get(run_id))
+                        .cloned()
+                } else {
+                    None
+                };
                 let text_color = if is_warning {
                     DANGER
                 } else if is_muted {
@@ -253,6 +279,24 @@ impl Launcher {
                         });
                     }
                     column = column.child(bubble);
+                    if let Some(retry_text) = retry_text {
+                        let retry_text = retry_text.clone();
+                        column = column.child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .w_full()
+                                .child(action_button(
+                                    format!("retry-message-{}", message.id),
+                                    "重试",
+                                    ButtonKind::Ghost,
+                                    cx.listener(move |this, _, _, cx| {
+                                        this.on_retry_message(retry_text.clone(), cx)
+                                    }),
+                                )),
+                        );
+                    }
                     list = list
                         .child(div().flex().w_full().justify_start().child(column));
                 }

@@ -34,6 +34,7 @@ pub struct Snapshot {
     pub pending_approvals: Vec<ApprovalView>,
     pub vision: Option<VisionPayload>,
     pub engines: Vec<EngineCapabilityInfo>,
+    pub providers: Vec<ProviderSummary>,
 }
 
 pub enum Command {
@@ -94,6 +95,7 @@ struct Worker {
     pending_approvals: Vec<ApprovalView>,
     vision: Option<VisionPayload>,
     engines: Vec<EngineCapabilityInfo>,
+    providers: Vec<ProviderSummary>,
     online: bool,
     offline_reason: Option<String>,
     last_snapshot: Option<Snapshot>,
@@ -119,6 +121,7 @@ pub fn spawn(
                 pending_approvals: Vec::new(),
                 vision: None,
                 engines: Vec::new(),
+                providers: Vec::new(),
                 online: false,
                 offline_reason: Some("正在连接本地守护进程".into()),
                 last_snapshot: None,
@@ -193,6 +196,7 @@ impl Worker {
             pending_approvals: self.pending_approvals.clone(),
             vision: self.vision.clone(),
             engines: self.engines.clone(),
+            providers: self.providers.clone(),
         };
         if self.last_snapshot.as_ref() != Some(&snap) {
             self.last_snapshot = Some(snap.clone());
@@ -200,6 +204,12 @@ impl Worker {
             true
         } else {
             false
+        }
+    }
+
+    fn refresh_providers(&mut self) {
+        if let Ok(value) = http::request(&self.base, "GET", "/api/providers", None) {
+            self.providers = parse_providers(&value);
         }
     }
 
@@ -248,6 +258,16 @@ impl Worker {
             }
             match http::request(&self.base, "GET", "/api/engines", None) {
                 Ok(value) => self.engines = parse_engine_capabilities(&value),
+                Err(err) if err.is_offline() => {
+                    self.online = false;
+                    self.offline_reason = Some(err.display());
+                    self.detail = None;
+                    return;
+                }
+                Err(_) => {}
+            }
+            match http::request(&self.base, "GET", "/api/providers", None) {
+                Ok(value) => self.providers = parse_providers(&value),
                 Err(err) if err.is_offline() => {
                     self.online = false;
                     self.offline_reason = Some(err.display());
@@ -393,8 +413,10 @@ impl Worker {
                     tag: "provider_created".into(),
                     result,
                 });
+                self.refresh_providers();
             }
             Command::Refresh => {
+                self.refresh_providers();
                 self.refresh(false);
             }
             Command::RefreshSettings => {
@@ -487,7 +509,9 @@ impl Worker {
             }
             Command::SaveSettings(value) => {
                 match http::request(&self.base, "PUT", "/api/settings", Some(&value)) {
-                    Ok(_) => match http::request(&self.base, "GET", "/api/settings", None) {
+                    Ok(_) => {
+                        self.refresh_providers();
+                        match http::request(&self.base, "GET", "/api/settings", None) {
                         Ok(full) => {
                             let payload = parse_settings_payload(&full);
                             self.settings = Some(payload.clone());
@@ -500,7 +524,8 @@ impl Worker {
                                 "已保存，但重新读取设置失败：".to_string() + &err.display(),
                             )));
                         }
-                    },
+                    }
+                    }
                     Err(err) => {
                         let _ = events.send(Event::Saved(Err(err.display())));
                     }

@@ -129,6 +129,8 @@ pub struct RuntimeSettings {
     #[serde(default)]
     pub model_token_env: Option<String>,
     #[serde(default)]
+    pub provider_id: Option<String>,
+    #[serde(default)]
     pub budget_seconds: u32,
     #[serde(default)]
     pub heartbeat_interval_seconds: u32,
@@ -364,6 +366,58 @@ pub fn parse_engine_capabilities(v: &Value) -> Vec<EngineCapabilityInfo> {
                         .get("supportsAttachments")
                         .and_then(Value::as_bool),
                     supports_mcp: item.get("supportsMcp").and_then(Value::as_bool),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ProviderSummary {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub base_url: Option<String>,
+    pub token_env: Option<String>,
+    pub models: Vec<String>,
+    pub default_model: Option<String>,
+    pub enabled: bool,
+}
+
+pub fn parse_providers(v: &Value) -> Vec<ProviderSummary> {
+    v.get("providers")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    let id = s(item, "id");
+                    if id.is_empty() {
+                        return None;
+                    }
+                    let models = item
+                        .get("models")
+                        .and_then(Value::as_array)
+                        .map(|values| {
+                            values
+                                .iter()
+                                .filter_map(Value::as_str)
+                                .filter(|value| !value.is_empty())
+                                .map(str::to_string)
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    Some(ProviderSummary {
+                        id,
+                        name: s(item, "name"),
+                        kind: s(item, "kind"),
+                        base_url: opt_s(item, "baseUrl").filter(|value| !value.is_empty()),
+                        token_env: opt_s(item, "tokenEnv").filter(|value| !value.is_empty()),
+                        models,
+                        default_model: opt_s(item, "defaultModel")
+                            .filter(|value| !value.is_empty()),
+                        enabled: bool_or(item, "enabled", true),
+                    })
                 })
                 .collect()
         })

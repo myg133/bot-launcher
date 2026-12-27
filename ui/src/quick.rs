@@ -89,8 +89,8 @@ impl Launcher {
             body = body.child(bar);
         }
         body = body.child(self.render_quick_messages(cx));
-
-        div()
+        let switcher = self.render_provider_switcher(cx);
+        let mut root = div()
             .relative()
             .flex()
             .flex_col()
@@ -104,8 +104,11 @@ impl Launcher {
             .on_action(cx.listener(Self::on_hide_action))
             .on_action(cx.listener(Self::on_copy_selection))
             .on_action(cx.listener(Self::on_emergency_stop_action))
-            .child(self.render_quick_header(cx))
-            .child(body)
+            .child(self.render_quick_header(cx));
+        if let Some(switcher) = switcher {
+            root = root.child(switcher);
+        }
+        root.child(body)
             .child(self.render_quick_composer(cx))
             .child(
                 resize_handle("quick-resize-top", ResizeEdge::Top, CursorStyle::ResizeUpDown)
@@ -125,6 +128,145 @@ impl Launcher {
                 .right(px(10.))
                 .h(px(5.)),
             )
+    }
+
+    pub(crate) fn on_switch_provider_model(
+        &mut self,
+        provider_id: String,
+        model_id: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(base) = self.snapshot.settings.as_ref().map(|p| p.settings.clone()) else {
+            self.action_error = Some("设置尚未加载，无法切换模型".into());
+            cx.notify();
+            return;
+        };
+        let mut value = base;
+        let Some(obj) = value.as_object_mut() else {
+            self.action_error = Some("设置格式异常".into());
+            cx.notify();
+            return;
+        };
+        let runtime = obj.entry("runtime").or_insert_with(|| json!({}));
+        let Some(rt) = runtime.as_object_mut() else {
+            self.action_error = Some("设置格式异常".into());
+            cx.notify();
+            return;
+        };
+        rt.insert("providerId".into(), json!(provider_id));
+        rt.insert(
+            "modelId".into(),
+            model_id.map(Value::String).unwrap_or(Value::Null),
+        );
+        rt.insert("baseUrl".into(), Value::Null);
+        rt.insert("modelTokenEnv".into(), Value::Null);
+        self.action_error = None;
+        let _ = self.cmd_tx.send(Command::SaveSettings(value));
+        cx.notify();
+    }
+
+    pub(crate) fn render_provider_switcher(&mut self, cx: &mut Context<Self>) -> Option<Div> {
+        let providers: Vec<model::ProviderSummary> = self
+            .snapshot
+            .providers
+            .iter()
+            .filter(|provider| provider.enabled && !provider.id.is_empty())
+            .cloned()
+            .collect();
+        if providers.is_empty() {
+            return None;
+        }
+        let runtime = self
+            .snapshot
+            .settings
+            .as_ref()
+            .and_then(|payload| model::parse_settings(&payload.settings))
+            .map(|settings| settings.runtime);
+        let current_provider = runtime
+            .as_ref()
+            .and_then(|settings| settings.provider_id.as_deref())
+            .unwrap_or("");
+        let current_model = runtime
+            .as_ref()
+            .and_then(|settings| settings.model_id.as_deref())
+            .filter(|value| !value.is_empty());
+        let mut choices: Vec<(String, String, Option<String>, bool)> = Vec::new();
+        for provider in &providers {
+            let name = if provider.name.trim().is_empty() {
+                provider.id.clone()
+            } else {
+                provider.name.clone()
+            };
+            let models: Vec<String> = if provider.models.is_empty() {
+                provider.default_model.clone().into_iter().collect()
+            } else {
+                provider.models.clone()
+            };
+            if models.is_empty() {
+                let active = current_provider == provider.id && current_model.is_none();
+                choices.push((provider.id.clone(), name, None, active));
+                continue;
+            }
+            let default_model = provider.default_model.as_deref();
+            for model in models {
+                let active = current_provider == provider.id
+                    && (current_model == Some(model.as_str())
+                        || (current_model.is_none() && default_model == Some(model.as_str())));
+                let label = short_text(&format!("{name} / {model}"), 28);
+                choices.push((provider.id.clone(), label, Some(model), active));
+            }
+        }
+        if choices.is_empty() {
+            return None;
+        }
+        let total = choices.len();
+        let mut row = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .flex_wrap()
+            .gap_1()
+            .w_full()
+            .flex_none()
+            .px_2()
+            .py_1()
+            .bg(rgb(0x0d1117))
+            .border_b_1()
+            .border_color(rgb(BORDER))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .mr_1()
+                    .child("模型"),
+            );
+        for (index, (provider_id, label, model_id, active)) in
+            choices.into_iter().take(12).enumerate()
+        {
+            let click_provider = provider_id.clone();
+            let click_model = model_id.clone();
+            row = row.child(toggle_chip(
+                format!("model-switch-{index}"),
+                label,
+                active,
+                cx.listener(move |this, _, _, cx| {
+                    this.on_switch_provider_model(
+                        click_provider.clone(),
+                        click_model.clone(),
+                        cx,
+                    )
+                }),
+            ));
+        }
+        if total > 12 {
+            row = row.child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .child(format!("+{}", total - 12)),
+            );
+        }
+        Some(row)
     }
 
     fn render_quick_header(&mut self, cx: &mut Context<Self>) -> Div {
